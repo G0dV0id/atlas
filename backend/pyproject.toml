@@ -7,11 +7,10 @@ version = "1.1.0"
 ignore_missing_imports = true
 exclude = ["backend/alembic", "backend/migrations"]
 
-[tool.pytest]
-addopts = "-v"
-python_files = "backend/tests/**/*.py"
-addopts = "--cov=backend"
-addopts = "--cov-report=term-missing"
+[tool.pytest.ini_options]
+addopts = "-v --cov=backend --cov-report=term-missing"
+python_files = "test_*.py"
+pythonpath = ["."]
 
 [tool.pre-commit]
 version = "2.18.0"
