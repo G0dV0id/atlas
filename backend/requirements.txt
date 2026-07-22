@@ -9,6 +9,7 @@ tree-sitter-python==0.25.0
 tree-sitter-javascript==0.25.0
 tree-sitter-typescript==0.23.2
 pydantic==2.9.2
+pydantic-settings==2.5.2
 python-dotenv==1.0.1
 
 # --- Week 2: embeddings + vector search ---

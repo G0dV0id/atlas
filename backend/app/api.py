@@ -56,6 +56,7 @@ from app.review import review_file
 from app.summarize import summarize_folder
 from app.hybrid_search import invalidate_bm25_cache
 from app.vectorstore import delete_repo_collection
+from app.config import settings
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("atlas.api")
@@ -69,7 +70,7 @@ app = FastAPI(
 # CORS: configured via env var so the same image works for local dev
 # (frontend on :5173) and a real deployment without rebuilding. A
 # comma-separated list, e.g. "http://localhost:5173,https://atlas.example.com".
-_cors_origins = os.getenv("ATLAS_CORS_ORIGINS", "http://localhost:5173").split(",")
+_cors_origins = settings.cors_origins_list
 
 app.add_middleware(
     CORSMiddleware,

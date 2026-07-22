@@ -13,7 +13,7 @@ name, and the file path than in raw syntax.
 
 Why we build the composite string as we do (see build_embedding_text):
   1. file path first — gives the model architectural context
-     ("this is in auth/", not just "some function")
+     ("this is in auth/", not just "some Afunction")
   2. parent class (if any) — a method named `login` inside `AuthService`
      is a very different search target than a bare `login` function
   3. signature — the name + parameters carry a lot of semantic weight
@@ -39,11 +39,12 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 from openai import RateLimitError, APIConnectionError
 
 from app.models import Symbol, File
+from app.config import settings
 
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536
 
-_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+_client = OpenAI(api_key=settings.openai_api_key)
 
 
 @dataclass

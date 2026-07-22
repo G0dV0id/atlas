@@ -38,8 +38,9 @@ from dataclasses import dataclass
 from anthropic import Anthropic
 
 from app.hybrid_search import HybridResult
+from app.config import settings
 
-_client = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+_client = Anthropic(api_key=settings.anthropic_api_key)
 
 GENERATION_MODEL = "claude-sonnet-4-6"
 

@@ -23,10 +23,11 @@ from sqlalchemy.orm import Session
 from app.ingest import clone_repo, discover_source_files, read_file_safely
 from app.parser import extract_symbols
 from app.models import Repo, File, Symbol
+from app.config import settings
 
 logger = logging.getLogger("atlas.pipeline")
 
-CLONE_ROOT = os.getenv("ATLAS_CLONE_ROOT", "/tmp/atlas_clones")
+CLONE_ROOT = settings.atlas_clone_root
 
 
 def ingest_repository(db: Session, repo_id: int, github_url: str) -> None:

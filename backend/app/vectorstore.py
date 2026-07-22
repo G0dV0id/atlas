@@ -45,9 +45,9 @@ Design decisions worth understanding, not just copying:
 import os
 
 from qdrant_client import QdrantClient, models
+from app.config import settings
 
-QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
-_client = QdrantClient(url=QDRANT_URL)
+_client = QdrantClient(url=settings.qdrant_url)
 
 VECTOR_SIZE = 1536  # must match EMBEDDING_DIMENSIONS in embeddings.py
 

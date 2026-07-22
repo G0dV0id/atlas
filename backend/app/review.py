@@ -34,8 +34,9 @@ from anthropic import Anthropic
 from sqlalchemy.orm import Session
 
 from app.models import Symbol, File
+from app.config import settings
 
-_client = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+_client = Anthropic(api_key=settings.anthropic_api_key)
 
 REVIEW_MODEL = "claude-sonnet-4-6"
 
