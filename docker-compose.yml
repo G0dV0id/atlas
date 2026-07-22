@@ -1,0 +1,88 @@
+# Atlas — full stack.
+#
+# `docker compose up --build` brings up all four services: the React
+# frontend (nginx-served static build), the FastAPI backend, Postgres,
+# and Qdrant. See README.md for the full walkthrough.
+#
+# IMPORTANT — API keys: OPENAI_API_KEY and ANTHROPIC_API_KEY are read
+# from a .env file in this directory (see .env.example) rather than
+# hardcoded here, so real keys never get committed to version control
+# even accidentally. Docker Compose automatically loads a file named
+# exactly `.env` in the same directory as this compose file.
+#
+# IMPORTANT — why the frontend needs a build arg, not just an env var:
+# VITE_API_BASE_URL is compiled INTO the static JS bundle at build time
+# (see frontend/Dockerfile) because Vite inlines import.meta.env.* at
+# build time — it cannot be changed by setting a container environment
+# variable at `docker compose up` time the way the backend's env vars
+# can. If you change VITE_API_BASE_URL, you must rebuild the frontend
+# image (`docker compose build frontend`), not just restart the
+# container.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas_dev_password
+      POSTGRES_DB: atlas
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:v1.11.3
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://atlas:atlas_dev_password@postgres:5432/atlas
+      QDRANT_URL: http://qdrant:6333
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ATLAS_CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+      ATLAS_CLONE_ROOT: /tmp/atlas_clones
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Points at the backend as reachable from the BROWSER (the
+        # user's machine), not from inside the Docker network — the
+        # browser calls this URL directly via fetch(), it does not go
+        # through the frontend's nginx container. Change this if you
+        # deploy the backend somewhere other than localhost:8000.
+        VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  qdrant_data:

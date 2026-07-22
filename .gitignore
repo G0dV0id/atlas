@@ -1,0 +1,9 @@
+# Environment files with real secrets — never commit these
+.env
+backend/.env
+frontend/.env
+
+# OS/editor cruft
+.DS_Store
+*.swp
+.aider*
