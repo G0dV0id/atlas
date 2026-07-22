@@ -1,0 +1,30 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit
+    rev: v2.18.0
+    hooks:
+      - id: ruff
+        args: [check]
+      - id: mypy
+        args: [backend/app/]
+      - id: pytest
+        args: [backend/tests/]
+      - id: pre-commit
+        args: [run, --all-files]
+
+  - repo: https://github.com/ruff-dev/ruff-pre-commit
+    rev: v0.5.0
+    hooks:
+      - id: ruff-format
+        args: [--check]
+
+  - repo: https://github.com/python/mypy-pre-commit
+    rev: v1.1.0
+    hooks:
+      - id: mypy
+        args: [backend/app/]
+
+  - repo: https://github.com/pytest-dev/pytest-pre-commit
+    rev: v1.0.0
+    hooks:
+      - id: pytest
+        args: [backend/tests/]

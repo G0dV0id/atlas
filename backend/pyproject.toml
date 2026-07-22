@@ -1,0 +1,23 @@
+[tool.ruff]
+version = "0.5.0"
+select = ["*"]
+
+[tool.mypy]
+version = "1.1.0"
+ignore_missing_imports = true
+exclude = ["backend/alembic", "backend/migrations"]
+
+[tool.pytest]
+addopts = "-v"
+python_files = "backend/tests/**/*.py"
+addopts = "--cov=backend"
+addopts = "--cov-report=term-missing"
+
+[tool.pre-commit]
+version = "2.18.0"
+repos = [
+  { repo = "https://github.com/pre-commit/pre-commit" },
+  { repo = "https://github.com/ruff-dev/ruff-pre-commit" },
+  { repo = "https://github.com/python/mypy-pre-commit" },
+  { repo = "https://github.com/pytest-dev/pytest-pre-commit" }
+]
