@@ -35,13 +35,21 @@ import re
 from dataclasses import dataclass
 
 from anthropic import Anthropic
+from openai import OpenAI
 
 from app.config import settings
 from app.hybrid_search import HybridResult
 
-_client = Anthropic(api_key=settings.anthropic_api_key)
+_anthropic_client = None
+if settings.anthropic_api_key:
+    _anthropic_client = Anthropic(api_key=settings.anthropic_api_key)
 
-GENERATION_MODEL = "claude-sonnet-4-6"
+_openai_client = OpenAI(
+    api_key=settings.openai_api_key or "sk-dummy",
+    base_url=settings.openai_base_url
+)
+
+GENERATION_MODEL = settings.llm_model
 
 SYSTEM_PROMPT = """You are a code assistant answering questions about a specific codebase.
 
@@ -108,7 +116,7 @@ class GroundedAnswer:
 _CITATION_MARKER_RE = re.compile(r"\[(\d+)\]")
 
 
-def generate_grounded_answer(question: str, results: list[HybridResult]) -> GroundedAnswer:
+def generate_grounded_answer(question: str, results: list[HybridResult], history: list[dict] = None) -> GroundedAnswer:
     """
     Calls the LLM with retrieved context, then parses + verifies
     citations per the module docstring above.
@@ -127,17 +135,31 @@ def generate_grounded_answer(question: str, results: list[HybridResult]) -> Grou
         )
 
     prompt = build_prompt(question, results)
+    
+    messages = []
+    if history:
+        for msg in history:
+            messages.append({"role": msg["role"], "content": msg["content"]})
+    messages.append({"role": "user", "content": prompt})
 
-    response = _client.messages.create(
-        model=GENERATION_MODEL,
-        max_tokens=1024,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    answer_text = "".join(
-        block.text for block in response.content if block.type == "text"
-    )
+    if _anthropic_client and ("claude" in GENERATION_MODEL.lower()):
+        response = _anthropic_client.messages.create(
+            model=GENERATION_MODEL,
+            max_tokens=1024,
+            system=SYSTEM_PROMPT,
+            messages=messages,
+        )
+        answer_text = "".join(
+            block.text for block in response.content if block.type == "text"
+        )
+    else:
+        openai_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
+        response = _openai_client.chat.completions.create(
+            model=GENERATION_MODEL,
+            max_tokens=1024,
+            messages=openai_messages
+        )
+        answer_text = response.choices[0].message.content or ""
 
     return _parse_and_verify_citations(answer_text, results)
 

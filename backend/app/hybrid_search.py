@@ -30,6 +30,7 @@ from app.embeddings import _embed_batch_raw
 from app.models import File, Symbol
 from app.rrf import reciprocal_rank_fusion
 from app.vectorstore import search_similar_symbols
+from app.reranker import rerank_results
 
 logger = logging.getLogger("atlas.hybrid_search")
 
@@ -107,7 +108,8 @@ def hybrid_search(
     bm25_ranked_ids = [symbol_id for symbol_id, _score in bm25_hits]
 
     fused = reciprocal_rank_fusion(vector_ranked_ids, bm25_ranked_ids)
-    top_fused = fused[:final_top_k]
+    # Give the reranker a wider pool to choose from
+    top_fused = fused[:final_top_k * 2]
 
     # Hydrate: one query to Postgres for all needed symbols, not N
     # separate queries — avoid an N+1 pattern here.
@@ -143,4 +145,5 @@ def hybrid_search(
             source_code=symbol.source_code,
         ))
 
+    results = rerank_results(question, results, top_k=final_top_k)
     return results

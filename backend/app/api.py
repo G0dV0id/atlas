@@ -66,6 +66,7 @@ from app.api_models import PaginatedResponse
 from app.pagination import get_pagination_params, PaginatedParams, paginate_query
 from app.reingestion import reingest_repo
 from app.rate_limiter import query_rate_limiter
+from app.symbol_graph import get_callers, get_callees
 
 setup_logging()
 logger = logging.getLogger("atlas.api")
@@ -255,6 +256,25 @@ def list_repo_symbols(
     )
 
 
+@app.get("/repos/{repo_id}/symbols/{symbol_id}/callers", response_model=list[SymbolResponse])
+def get_symbol_callers(repo_id: int, symbol_id: int, db: Session = Depends(get_db)):
+    repo = db.get(Repo, repo_id)
+    if repo is None:
+        raise NotFoundError("Repo not found")
+    symbols = get_callers(db, repo_id, symbol_id)
+    return symbols
+
+
+@app.get("/repos/{repo_id}/symbols/{symbol_id}/callees", response_model=list[SymbolResponse])
+def get_symbol_callees(repo_id: int, symbol_id: int, db: Session = Depends(get_db)):
+    repo = db.get(Repo, repo_id)
+    if repo is None:
+        raise NotFoundError("Repo not found")
+    symbols = get_callees(db, repo_id, symbol_id)
+    return symbols
+
+
+
 @app.get("/repos/{repo_id}/files", response_model=list[FileSummaryResponse])
 def list_repo_files(repo_id: int, db: Session = Depends(get_db)):
     """Lightweight file listing (no content, no symbols) — powers the
@@ -362,6 +382,7 @@ def query_repo(repo_id: int, payload: QueryRequest, db: Session = Depends(get_db
 class AskRequest(BaseModel):
     question: str
     top_k: int = 8
+    conversation_id: str | None = None
 
 
 @app.post("/repos/{repo_id}/ask", dependencies=[Depends(query_rate_limiter)])
@@ -374,7 +395,7 @@ def ask_repo(repo_id: int, payload: AskRequest, db: Session = Depends(get_db)):
             f"Repo must be indexed before asking questions (currently: {repo.status})"
         )
 
-    result = ask(db, repo_id, payload.question, top_k=payload.top_k)
+    result = ask(db, repo_id, payload.question, top_k=payload.top_k, conversation_id=payload.conversation_id)
 
     return {
         "question": result.question,
@@ -382,6 +403,7 @@ def ask_repo(repo_id: int, payload: AskRequest, db: Session = Depends(get_db)):
         "citations": [c.__dict__ for c in result.answer.citations],
         "unverified_citation_markers": result.answer.unverified_markers,
         "chunks_retrieved": result.chunks_retrieved,
+        "conversation_id": result.conversation_id,
     }
 
 

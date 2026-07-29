@@ -110,10 +110,10 @@ export function queryRepo(repoId, question, topK = 10) {
 
 // --- Week 3: grounded ask with citations ----------------------------------
 
-export function askRepo(repoId, question, topK = 8) {
+export function askRepo(repoId, question, topK = 8, conversationId = null) {
   return request(`/repos/${repoId}/ask`, {
     method: "POST",
-    body: JSON.stringify({ question, top_k: topK }),
+    body: JSON.stringify({ question, top_k: topK, conversation_id: conversationId }),
   });
 }
 

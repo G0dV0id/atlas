@@ -69,6 +69,7 @@ export function AskPanel({ repoId }) {
   const [history, setHistory] = useState([]); // [{question, answer, citations, unverified, chunksRetrieved}]
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [conversationId, setConversationId] = useState(null);
 
   async function handleAsk(e) {
     e.preventDefault();
@@ -79,7 +80,10 @@ export function AskPanel({ repoId }) {
     const askedQuestion = question.trim();
 
     try {
-      const result = await askRepo(repoId, askedQuestion);
+      const result = await askRepo(repoId, askedQuestion, 8, conversationId);
+      if (result.conversation_id) {
+          setConversationId(result.conversation_id);
+      }
       setHistory((prev) => [
         {
           question: askedQuestion,

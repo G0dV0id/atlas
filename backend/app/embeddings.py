@@ -39,10 +39,13 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 from app.config import settings
 from app.models import File, Symbol
 
-EMBEDDING_MODEL = "text-embedding-3-small"
+EMBEDDING_MODEL = settings.embedding_model
 EMBEDDING_DIMENSIONS = 1536
 
-_client = OpenAI(api_key=settings.openai_api_key)
+_client = OpenAI(
+    api_key=settings.openai_api_key or "sk-dummy",
+    base_url=settings.openai_base_url
+)
 
 
 @dataclass

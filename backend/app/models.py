@@ -127,3 +127,11 @@ class Symbol(Base):
         Index("ix_symbols_file_id", "file_id"),
         Index("ix_symbols_name", "name"),
     )
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id = Column(String, primary_key=True)
+    repo_id = Column(Integer, ForeignKey("repos.id"), nullable=False)
+    history = Column(JSON, nullable=False, default=list)
+    created_at = Column(DateTime, default=utcnow)

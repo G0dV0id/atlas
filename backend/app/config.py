@@ -5,6 +5,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg2://atlas:atlas_dev_password@localhost:5432/atlas"
     openai_api_key: str | None = None
+    openai_base_url: str | None = None
+    llm_model: str = "gpt-4o"
+    embedding_model: str = "text-embedding-3-small"
     anthropic_api_key: str | None = None
     qdrant_url: str = "http://localhost:6333"
     atlas_clone_root: str = "/tmp/atlas_clones"

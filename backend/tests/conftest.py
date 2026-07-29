@@ -64,7 +64,7 @@ def mock_anthropic(monkeypatch):
         messages = _Messages()
 
     mock_client = MockAnthropic()
-    monkeypatch.setattr("app.generation._client", mock_client)
+    monkeypatch.setattr("app.generation._anthropic_client", mock_client)
     return mock_client
 
 
