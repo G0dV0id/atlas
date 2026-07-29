@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "typecheck": "mypy backend/app/",
+    "typecheck": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {

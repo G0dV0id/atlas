@@ -1,5 +1,6 @@
 import logging
 from sqlalchemy.orm import Session
+from app.errors import NotFoundError
 from app.models import Repo, File
 from app.vectorstore import delete_repo_collection
 from app.hybrid_search import invalidate_bm25_cache
@@ -14,7 +15,7 @@ def reingest_repo(db: Session, repo_id: int, background_tasks) -> Repo:
     """
     repo = db.get(Repo, repo_id)
     if not repo:
-        raise ValueError(f"Repo {repo_id} not found")
+        raise NotFoundError(f"Repo {repo_id} not found")
 
     logger.info(f"Starting reingestion for repo {repo_id}")
     
