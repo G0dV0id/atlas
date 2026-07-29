@@ -31,13 +31,11 @@ structurally symmetric:
 """
 
 from dataclasses import dataclass, field
-from typing import Optional
 
-import tree_sitter_python as tspython
 import tree_sitter_javascript as tsjavascript
+import tree_sitter_python as tspython
 import tree_sitter_typescript as tstypescript
-from tree_sitter import Language, Parser, Node
-
+from tree_sitter import Language, Node, Parser
 
 # --- Language / parser setup --------------------------------------------
 # One Parser instance per language, reused across files. Parser objects
@@ -59,11 +57,11 @@ _PARSERS: dict[str, Parser] = {
 class ExtractedSymbol:
     symbol_type: str              # "function" | "class" | "method"
     name: str
-    parent_class: Optional[str]
+    parent_class: str | None
     start_line: int                # 1-indexed, inclusive
     end_line: int                  # 1-indexed, inclusive
-    signature: Optional[str]
-    docstring: Optional[str]
+    signature: str | None
+    docstring: str | None
     source_code: str
     calls: list[str] = field(default_factory=list)
 
@@ -107,7 +105,7 @@ def _find_calls(node: Node) -> list[str]:
 # PYTHON WALKER
 # =========================================================================
 
-def _python_docstring(body_node: Node, source: bytes) -> Optional[str]:
+def _python_docstring(body_node: Node, source: bytes) -> str | None:
     """A Python docstring is the first statement in a block, IF that
     statement is a bare string expression. Confirmed structure:
     block -> expression_statement -> string (as first child)."""
@@ -133,7 +131,7 @@ def _python_signature(fn_node: Node, source: bytes) -> str:
 def _walk_python(root: Node, source: bytes) -> list[ExtractedSymbol]:
     symbols: list[ExtractedSymbol] = []
 
-    def visit(node: Node, parent_class: Optional[str]):
+    def visit(node: Node, parent_class: str | None):
         if node.type == "class_definition":
             name_node = node.child_by_field_name("name")
             class_name = name_node.text.decode() if name_node else "<anonymous>"
@@ -198,13 +196,13 @@ def _walk_python(root: Node, source: bytes) -> list[ExtractedSymbol]:
 # JAVASCRIPT / TYPESCRIPT WALKER
 # =========================================================================
 
-def _jsts_signature(name: str, params_node: Optional[Node], is_async: bool) -> str:
+def _jsts_signature(name: str, params_node: Node | None, is_async: bool) -> str:
     prefix = "async function" if is_async else "function"
     params_text = params_node.text.decode() if params_node else "()"
     return f"{prefix} {name}{params_text}"
 
 
-def _jsts_leading_comment_docstring(node: Node, source: bytes) -> Optional[str]:
+def _jsts_leading_comment_docstring(node: Node, source: bytes) -> str | None:
     """
     JS/TS has no docstring convention at the AST level — JSDoc comments
     are separate `comment` nodes immediately preceding the function/class
@@ -224,7 +222,7 @@ def _jsts_leading_comment_docstring(node: Node, source: bytes) -> Optional[str]:
 def _walk_jsts(root: Node, source: bytes) -> list[ExtractedSymbol]:
     symbols: list[ExtractedSymbol] = []
 
-    def handle_function_declaration(node: Node, parent_class: Optional[str]):
+    def handle_function_declaration(node: Node, parent_class: str | None):
         name_node = node.child_by_field_name("name")
         params_node = node.child_by_field_name("parameters")
         body_node = node.child_by_field_name("body")
@@ -244,7 +242,7 @@ def _walk_jsts(root: Node, source: bytes) -> list[ExtractedSymbol]:
             calls=_find_calls(body_node) if body_node else [],
         ))
 
-    def handle_arrow_via_variable_declarator(vd_node: Node, parent_class: Optional[str], export_wrapped_node: Node):
+    def handle_arrow_via_variable_declarator(vd_node: Node, parent_class: str | None, export_wrapped_node: Node):
         """
         Handles: const foo = (x) => { ... }
         Confirmed structure: variable_declarator has fields 'name' and
@@ -330,7 +328,7 @@ def _walk_jsts(root: Node, source: bytes) -> list[ExtractedSymbol]:
             calls=_find_calls(body_node) if body_node else [],
         ))
 
-    def visit(node: Node, parent_class: Optional[str]):
+    def visit(node: Node, parent_class: str | None):
         if node.type == "function_declaration":
             handle_function_declaration(node, parent_class)
             return  # function bodies' nested functions: same judgment call as Python

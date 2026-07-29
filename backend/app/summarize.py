@@ -22,15 +22,14 @@ truncation explicitly rather than silently dropping data — see
 MAX_SYMBOLS_PER_SUMMARY.
 """
 
-import os
 from collections import defaultdict
 from dataclasses import dataclass
 
 from anthropic import Anthropic
 from sqlalchemy.orm import Session
 
-from app.models import Symbol, File
 from app.config import settings
+from app.models import File, Symbol
 
 _client = Anthropic(api_key=settings.anthropic_api_key)
 

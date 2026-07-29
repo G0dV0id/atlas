@@ -27,14 +27,13 @@ cost/latency of reviewing an entire repo in one shot.
 """
 
 import json
-import os
 from dataclasses import dataclass
 
 from anthropic import Anthropic
 from sqlalchemy.orm import Session
 
-from app.models import Symbol, File
 from app.config import settings
+from app.models import File, Symbol
 
 _client = Anthropic(api_key=settings.anthropic_api_key)
 

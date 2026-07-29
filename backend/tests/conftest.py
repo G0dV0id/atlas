@@ -1,6 +1,7 @@
 import os
-import pytest
 from types import SimpleNamespace
+
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -9,7 +10,9 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["OPENAI_API_KEY"] = "mock-openai-key"
 os.environ["ANTHROPIC_API_KEY"] = "mock-anthropic-key"
 
-from app.models import Base, Repo, File, Symbol
+from datetime import UTC
+
+from app.models import Base, File, Repo, Symbol
 
 
 @pytest.fixture
@@ -67,21 +70,21 @@ def mock_anthropic(monkeypatch):
 
 @pytest.fixture
 def sample_repo():
-    from datetime import datetime, timezone
+    from datetime import datetime
     return Repo(
         id=1,
         url="https://github.com/test/repo",
         clone_path="/tmp/repo",
         commit_sha="abcdef1234567890",
         status="pending",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
 
 
 @pytest.fixture
 def sample_file(sample_repo):
-    from datetime import datetime, timezone
+    from datetime import datetime
     return File(
         id=1,
         repo_id=sample_repo.id,
@@ -89,13 +92,13 @@ def sample_file(sample_repo):
         language="python",
         content="def login():\n    pass",
         sha="blob_sha_123",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
 
 @pytest.fixture
 def sample_symbol(sample_file):
-    from datetime import datetime, timezone
+    from datetime import datetime
     return Symbol(
         id=1,
         file_id=sample_file.id,
@@ -108,5 +111,5 @@ def sample_symbol(sample_file):
         docstring="Authenticates a user.",
         source_code="def login(username, password):\n    pass",
         calls=[],
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )

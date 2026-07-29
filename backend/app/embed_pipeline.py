@@ -22,8 +22,8 @@ import logging
 
 from sqlalchemy.orm import Session
 
-from app.models import Repo, File, Symbol
-from app.embeddings import build_embedding_text, embed_symbols, EmbeddingInput
+from app.embeddings import EmbeddingInput, build_embedding_text, embed_symbols
+from app.models import File, Repo, Symbol
 from app.vectorstore import upsert_symbol_vectors
 
 logger = logging.getLogger("atlas.embed_pipeline")

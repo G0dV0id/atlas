@@ -15,8 +15,8 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from app.generation import GroundedAnswer, generate_grounded_answer
 from app.hybrid_search import hybrid_search
-from app.generation import generate_grounded_answer, GroundedAnswer
 
 
 @dataclass

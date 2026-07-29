@@ -10,7 +10,7 @@ reach for it before you have that problem.
 """
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 
@@ -37,3 +37,13 @@ def init_db():
     """
     from app.models import Base
     Base.metadata.create_all(bind=engine)
+    run_migrations()
+
+def run_migrations():
+    """Run Alembic migrations programmatically."""
+    from alembic import command
+    from alembic.config import Config
+    from pathlib import Path
+    
+    alembic_cfg = Config(Path(__file__).parent.parent / "alembic.ini")
+    command.upgrade(alembic_cfg, "head")

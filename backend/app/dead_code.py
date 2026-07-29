@@ -41,7 +41,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.models import Symbol, File
+from app.models import File, Symbol
 
 # Name patterns that are conventionally entry points / framework hooks
 # and should NOT be flagged even if never explicitly called in-repo.

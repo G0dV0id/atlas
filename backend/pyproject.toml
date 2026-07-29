@@ -1,9 +1,13 @@
 [tool.ruff]
-version = "0.5.0"
-select = ["*"]
+line-length = 241
+target-version = "py312"
+exclude = ["backend/alembic", "backend/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
 
 [tool.mypy]
-version = "1.1.0"
+python_version = "3.12"
 ignore_missing_imports = true
 exclude = ["backend/alembic", "backend/migrations"]
 
@@ -11,12 +15,3 @@ exclude = ["backend/alembic", "backend/migrations"]
 addopts = "-v --cov=backend --cov-report=term-missing"
 python_files = "test_*.py"
 pythonpath = ["."]
-
-[tool.pre-commit]
-version = "2.18.0"
-repos = [
-  { repo = "https://github.com/pre-commit/pre-commit" },
-  { repo = "https://github.com/ruff-dev/ruff-pre-commit" },
-  { repo = "https://github.com/python/mypy-pre-commit" },
-  { repo = "https://github.com/pytest-dev/pytest-pre-commit" }
-]

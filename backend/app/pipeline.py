@@ -20,10 +20,10 @@ import shutil
 
 from sqlalchemy.orm import Session
 
-from app.ingest import clone_repo, discover_source_files, read_file_safely
-from app.parser import extract_symbols
-from app.models import Repo, File, Symbol
 from app.config import settings
+from app.ingest import clone_repo, discover_source_files, read_file_safely
+from app.models import File, Repo, Symbol
+from app.parser import extract_symbols
 
 logger = logging.getLogger("atlas.pipeline")
 
@@ -46,13 +46,13 @@ def ingest_repository(db: Session, repo_id: int, github_url: str) -> None:
     clone_dir = os.path.join(CLONE_ROOT, str(repo_id))
 
     try:
-        repo.status = "cloning"
+        repo.status = "cloning"  # type: ignore[assignment]
         db.commit()
 
         commit_sha = clone_repo(github_url, clone_dir)
-        repo.commit_sha = commit_sha
-        repo.clone_path = clone_dir
-        repo.status = "parsing"
+        repo.commit_sha = commit_sha  # type: ignore[assignment]
+        repo.clone_path = clone_dir  # type: ignore[assignment]
+        repo.status = "parsing"  # type: ignore[assignment]
         db.commit()
 
         files_parsed = 0
@@ -109,13 +109,13 @@ def ingest_repository(db: Session, repo_id: int, github_url: str) -> None:
                 logger.info(f"repo={repo_id} progress: {files_parsed} files, {symbols_extracted} symbols")
 
         db.commit()
-        repo.status = "ready"
+        repo.status = "ready"  # type: ignore[assignment]
         db.commit()
         logger.info(f"repo={repo_id} ingestion complete: {files_parsed} files, {symbols_extracted} symbols")
 
     except Exception:
         logger.exception(f"Ingestion failed for repo_id={repo_id}")
-        repo.status = "failed"
+        repo.status = "failed"  # type: ignore[assignment]
         db.commit()
         raise
     finally:

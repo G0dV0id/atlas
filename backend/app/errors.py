@@ -2,7 +2,6 @@
 Error classes for the Atlas API, used by the global FastAPI exception handler to return structured JSON responses instead of raw HTTPException instances.
 """
 
-from typing import Any
 
 class AtlasError(Exception):
     """Base error class for Atlas API errors."""

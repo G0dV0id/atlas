@@ -58,8 +58,7 @@ from dataclasses import dataclass
 
 from rank_bm25 import BM25Okapi
 
-from app.models import Symbol, File
-
+from app.models import File, Symbol
 
 # Simple word tokenizer: lowercase, split on non-alphanumeric, plus a
 # specific rule for splitting camelCase and snake_case identifiers into

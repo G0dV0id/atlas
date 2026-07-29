@@ -14,10 +14,9 @@ queries). Filtering aggressively here pays off at every later stage.
 
 import os
 import shutil
-import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
 
 import git  # GitPython
 

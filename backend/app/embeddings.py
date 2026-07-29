@@ -31,15 +31,13 @@ via the `dimensions` param if you want to trade quality for storage/speed
 later — don't bother tuning that until you have a reason to).
 """
 
-import os
 from dataclasses import dataclass
 
-from openai import OpenAI
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
-from openai import RateLimitError, APIConnectionError
+from openai import APIConnectionError, OpenAI, RateLimitError
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from app.models import Symbol, File
 from app.config import settings
+from app.models import File, Symbol
 
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536

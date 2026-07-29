@@ -38,27 +38,36 @@ Production additions in this file specifically:
 """
 
 import logging
-import os
 
-from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
+from fastapi import BackgroundTasks, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, HttpUrl
 from sqlalchemy.orm import Session
 
-from app.db import get_db, init_db
-from app.models import Repo, File, Symbol
-from app.pipeline import ingest_repository
-from app.embed_pipeline import embed_repository
-from app.query import retrieve
 from app.ask import ask
+from app.config import settings
+from app.db import get_db, init_db
 from app.dead_code import find_dead_code_candidates
+from app.embed_pipeline import embed_repository
+from app.errors import AtlasError, NotFoundError, StateConflictError
+from app.health import router as health_router
+from app.hybrid_search import invalidate_bm25_cache
+from app.logging_config import setup_logging
+from app.middleware.error_handler import atlas_error_handler
+from app.middleware.request_id import RequestIDMiddleware
+from app.middleware.timing import TimingMiddleware
+from app.models import File, Repo, Symbol
+from app.pipeline import ingest_repository
+from app.query import retrieve
 from app.review import review_file
 from app.summarize import summarize_folder
-from app.hybrid_search import invalidate_bm25_cache
 from app.vectorstore import delete_repo_collection
-from app.config import settings
+from app.api_models import PaginatedResponse
+from app.pagination import get_pagination_params, PaginatedParams, paginate_query
+from app.reingestion import reingest_repo
+from app.rate_limiter import query_rate_limiter
 
-logging.basicConfig(level=logging.INFO)
+setup_logging()
 logger = logging.getLogger("atlas.api")
 
 app = FastAPI(
@@ -79,6 +88,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(TimingMiddleware)
+app.add_middleware(RequestIDMiddleware)
+
+app.add_exception_handler(AtlasError, atlas_error_handler)
+app.include_router(health_router)
 
 
 @app.on_event("startup")
@@ -176,7 +190,7 @@ def list_repos(db: Session = Depends(get_db)):
 def get_repo(repo_id: int, db: Session = Depends(get_db)):
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
     return repo
 
 
@@ -190,7 +204,7 @@ def delete_repo(repo_id: int, db: Session = Depends(get_db)):
     """
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
 
     db.delete(repo)
     db.commit()
@@ -199,15 +213,28 @@ def delete_repo(repo_id: int, db: Session = Depends(get_db)):
     invalidate_bm25_cache(repo_id)
 
 
-@app.get("/repos/{repo_id}/symbols", response_model=list[SymbolResponse])
+@app.post("/repos/{repo_id}/reingest", response_model=RepoResponse, status_code=202)
+def reingest_repo_endpoint(
+    repo_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """
+    Clears existing data for the repo and kicks off re-ingestion.
+    """
+    return reingest_repo(db, repo_id, background_tasks)
+
+
+@app.get("/repos/{repo_id}/symbols", response_model=PaginatedResponse[SymbolResponse])
 def list_repo_symbols(
     repo_id: int,
     symbol_type: str | None = None,
+    pagination: PaginatedParams = Depends(get_pagination_params),
     db: Session = Depends(get_db),
 ):
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
 
     query = (
         db.query(Symbol)
@@ -217,7 +244,15 @@ def list_repo_symbols(
     if symbol_type is not None:
         query = query.filter(Symbol.symbol_type == symbol_type)
 
-    return query.order_by(Symbol.file_id, Symbol.start_line).all()
+    query = query.order_by(Symbol.file_id, Symbol.start_line)
+    items, total = paginate_query(query, pagination)
+    
+    return PaginatedResponse(
+        items=[SymbolResponse.model_validate(s) for s in items],
+        total=total,
+        page=pagination.page,
+        page_size=pagination.page_size
+    )
 
 
 @app.get("/repos/{repo_id}/files", response_model=list[FileSummaryResponse])
@@ -226,7 +261,7 @@ def list_repo_files(repo_id: int, db: Session = Depends(get_db)):
     frontend's file picker for the Week 4 review feature."""
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
 
     return (
         db.query(File)
@@ -248,7 +283,7 @@ def list_repo_folders(repo_id: int, db: Session = Depends(get_db)):
     """
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
 
     paths = [row[0] for row in db.query(File.path).filter(File.repo_id == repo_id).all()]
 
@@ -267,7 +302,7 @@ def list_repo_folders(repo_id: int, db: Session = Depends(get_db)):
 def get_file_detail(repo_id: int, file_id: int, db: Session = Depends(get_db)):
     file_row = db.get(File, file_id)
     if file_row is None or file_row.repo_id != repo_id:
-        raise HTTPException(status_code=404, detail="File not found")
+        raise NotFoundError("File not found")
 
     symbols = db.query(Symbol).filter(Symbol.file_id == file_id).order_by(Symbol.start_line).all()
 
@@ -291,11 +326,10 @@ def trigger_embedding(
 ):
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
     if repo.status != "ready":
-        raise HTTPException(
-            status_code=409,
-            detail=f"Repo must be in 'ready' status to embed (currently: {repo.status})",
+        raise StateConflictError(
+            f"Repo must be in 'ready' status to embed (currently: {repo.status})"
         )
 
     background_tasks.add_task(embed_repository, db, repo_id)
@@ -307,15 +341,14 @@ class QueryRequest(BaseModel):
     top_k: int = 10
 
 
-@app.post("/repos/{repo_id}/query")
+@app.post("/repos/{repo_id}/query", dependencies=[Depends(query_rate_limiter)])
 def query_repo(repo_id: int, payload: QueryRequest, db: Session = Depends(get_db)):
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
     if repo.status not in ("indexed",):
-        raise HTTPException(
-            status_code=409,
-            detail=f"Repo must be indexed before querying (currently: {repo.status})",
+        raise StateConflictError(
+            f"Repo must be indexed before querying (currently: {repo.status})"
         )
 
     results = retrieve(repo_id, payload.question, top_k=payload.top_k)
@@ -331,15 +364,14 @@ class AskRequest(BaseModel):
     top_k: int = 8
 
 
-@app.post("/repos/{repo_id}/ask")
+@app.post("/repos/{repo_id}/ask", dependencies=[Depends(query_rate_limiter)])
 def ask_repo(repo_id: int, payload: AskRequest, db: Session = Depends(get_db)):
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
     if repo.status != "indexed":
-        raise HTTPException(
-            status_code=409,
-            detail=f"Repo must be indexed before asking questions (currently: {repo.status})",
+        raise StateConflictError(
+            f"Repo must be indexed before asking questions (currently: {repo.status})"
         )
 
     result = ask(db, repo_id, payload.question, top_k=payload.top_k)
@@ -361,7 +393,7 @@ def ask_repo(repo_id: int, payload: AskRequest, db: Session = Depends(get_db)):
 def dead_code_report(repo_id: int, db: Session = Depends(get_db)):
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
 
     report = find_dead_code_candidates(db, repo_id)
     return {
@@ -375,7 +407,7 @@ def dead_code_report(repo_id: int, db: Session = Depends(get_db)):
 def review_file_endpoint(repo_id: int, file_id: int, db: Session = Depends(get_db)):
     file_row = db.get(File, file_id)
     if file_row is None or file_row.repo_id != repo_id:
-        raise HTTPException(status_code=404, detail="File not found")
+        raise NotFoundError("File not found")
 
     result = review_file(db, file_id)
     return {
@@ -393,7 +425,7 @@ class FolderSummaryRequest(BaseModel):
 def folder_summary_endpoint(repo_id: int, payload: FolderSummaryRequest, db: Session = Depends(get_db)):
     repo = db.get(Repo, repo_id)
     if repo is None:
-        raise HTTPException(status_code=404, detail="Repo not found")
+        raise NotFoundError("Repo not found")
 
     result = summarize_folder(db, repo_id, payload.folder_path)
     return {

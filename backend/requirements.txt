@@ -20,6 +20,7 @@ tenacity==9.0.0
 # --- Week 3: hybrid search + generation ---
 rank-bm25==0.2.2
 anthropic==0.117.0
+alembic==1.13.3
 
 # Dev dependencies
 ruff

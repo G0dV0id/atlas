@@ -25,11 +25,11 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.models import Symbol, File
-from app.bm25_search import build_bm25_index, bm25_search, BM25Index
-from app.vectorstore import search_similar_symbols
+from app.bm25_search import BM25Index, bm25_search, build_bm25_index
 from app.embeddings import _embed_batch_raw
+from app.models import File, Symbol
 from app.rrf import reciprocal_rank_fusion
+from app.vectorstore import search_similar_symbols
 
 logger = logging.getLogger("atlas.hybrid_search")
 

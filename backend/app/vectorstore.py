@@ -42,9 +42,9 @@ Design decisions worth understanding, not just copying:
    don't want).
 """
 
-import os
 
 from qdrant_client import QdrantClient, models
+
 from app.config import settings
 
 _client = QdrantClient(url=settings.qdrant_url)
