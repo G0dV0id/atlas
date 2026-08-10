@@ -25,7 +25,7 @@ export function SymbolsPanel({ repoId }) {
   const [selected, setSelected] = useState(null);
 
   useEffect(() => {
-    listRepoSymbols(repoId, typeFilter).then(setSymbols).catch(() => {});
+    listRepoSymbols(repoId, typeFilter).then(data => setSymbols(data.items || data)).catch(() => {});
   }, [repoId, typeFilter]);
 
   const filtered = useMemo(() => {
