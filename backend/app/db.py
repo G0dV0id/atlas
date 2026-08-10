@@ -28,15 +28,10 @@ def get_db():
 
 
 def init_db():
-    """Create all tables. Call once at startup or via a migration script.
-
-    In a real production system you'd use Alembic for migrations instead
-    of create_all — but for a solo month-one build, create_all is the
-    right amount of complexity. Reach for Alembic once you need to evolve
-    the schema without dropping data.
+    """Initialize database schema via Alembic migrations.
+    
+    Alembic is the authoritative source for schema evolution.
     """
-    from app.models import Base
-    Base.metadata.create_all(bind=engine)
     run_migrations()
 
 def run_migrations():
