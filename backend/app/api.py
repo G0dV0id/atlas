@@ -101,14 +101,6 @@ def on_startup():
     init_db()
 
 
-@app.get("/health")
-def health():
-    """Liveness check — deliberately does not touch Postgres or Qdrant,
-    so it answers even if a downstream dependency is briefly unavailable.
-    Use this for container orchestration liveness probes."""
-    return {"status": "ok"}
-
-
 # --- Request/response schemas -------------------------------------------
 
 class CreateRepoRequest(BaseModel):
