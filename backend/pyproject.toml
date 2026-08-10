@@ -12,6 +12,6 @@ ignore_missing_imports = true
 exclude = ["backend/alembic", "backend/migrations"]
 
 [tool.pytest.ini_options]
-addopts = "-v --cov=backend --cov-report=term-missing"
+addopts = "-v --cov=app --cov-report=term-missing"
 python_files = "test_*.py"
 pythonpath = ["."]
