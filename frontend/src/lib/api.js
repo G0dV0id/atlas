@@ -43,7 +43,7 @@ async function request(path, options = {}) {
     let detail;
     try {
       const body = await response.json();
-      detail = body.detail;
+      detail = body.message || body.detail;
     } catch {
       detail = response.statusText;
     }
