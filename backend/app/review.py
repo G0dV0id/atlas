@@ -35,7 +35,9 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import File, Symbol
 
-_client = Anthropic(api_key=settings.anthropic_api_key)
+_client = None
+if settings.anthropic_api_key:
+    _client = Anthropic(api_key=settings.anthropic_api_key)
 
 REVIEW_MODEL = "claude-sonnet-4-6"
 
@@ -93,6 +95,8 @@ def _build_review_prompt(file_path: str, symbols: list[Symbol]) -> str:
 
 
 def review_file(db: Session, file_id: int) -> FileReviewResult:
+    if _client is None:
+        raise ValueError("Anthropic API key not configured — review requires ANTHROPIC_API_KEY")
     file_row = db.get(File, file_id)
     if file_row is None:
         raise ValueError(f"File {file_id} not found")

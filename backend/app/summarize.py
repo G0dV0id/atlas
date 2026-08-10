@@ -31,7 +31,9 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import File, Symbol
 
-_client = Anthropic(api_key=settings.anthropic_api_key)
+_client = None
+if settings.anthropic_api_key:
+    _client = Anthropic(api_key=settings.anthropic_api_key)
 
 SUMMARY_MODEL = "claude-sonnet-4-6"
 
@@ -105,6 +107,9 @@ def summarize_folder(db: Session, repo_id: int, folder_path: str) -> FolderSumma
     boundary (folder_path + "/") specifically to avoid that kind of
     accidental prefix collision.
     """
+    if _client is None:
+        raise ValueError("Anthropic API key not configured — summarization requires ANTHROPIC_API_KEY")
+        
     prefix = folder_path.rstrip("/") + "/"
 
     all_rows = (
