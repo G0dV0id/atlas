@@ -81,7 +81,14 @@ def login_user(username: str, plain_pass: str) -> str:
         symbol_type="function",
         start_line=11,
         end_line=17,
-        source_code="def login_user(username: str, plain_pass: str) -> str:\n    \"\"\"Authenticates user and returns session token.\"\"\"\n    dummy_hash = \"5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8\"\n    if verify_password(plain_pass, dummy_hash):\n        return generate_token(username)\n    raise ValueError(\"Invalid credentials\")",
+        source_code=(
+            "def login_user(username: str, plain_pass: str) -> str:\n"
+            '    """Authenticates user and returns session token."""\n'
+            '    dummy_hash = "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"\n'
+            "    if verify_password(plain_pass, dummy_hash):\n"
+            "        return generate_token(username)\n"
+            '    raise ValueError("Invalid credentials")'
+        ),
         docstring="Authenticates user and returns session token.",
         calls=["verify_password", "generate_token"],
     )
