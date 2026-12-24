@@ -44,8 +44,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, HttpUrl
 from sqlalchemy.orm import Session
 
+from app.api_models import PaginatedResponse
 from app.ask import ask
+from app.auth import require_api_key
 from app.config import settings
+from app.cost_tracker import estimate_costs
 from app.db import get_db, init_db
 from app.dead_code import find_dead_code_candidates
 from app.embed_pipeline import embed_repository
@@ -53,28 +56,39 @@ from app.errors import AtlasError, NotFoundError, StateConflictError
 from app.health import router as health_router
 from app.hybrid_search import invalidate_bm25_cache
 from app.logging_config import setup_logging
+from app.metrics import get_metrics
 from app.middleware.error_handler import atlas_error_handler
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.timing import TimingMiddleware
 from app.models import File, Repo, Symbol
+from app.pagination import PaginatedParams, get_pagination_params, paginate_query
 from app.pipeline import ingest_repository
 from app.query import retrieve
+from app.rate_limiter import query_rate_limiter
+from app.reingestion import reingest_repo
 from app.review import review_file
 from app.summarize import summarize_folder
+from app.symbol_graph import get_callees, get_callers
 from app.vectorstore import delete_repo_collection
-from app.api_models import PaginatedResponse
-from app.pagination import get_pagination_params, PaginatedParams, paginate_query
-from app.reingestion import reingest_repo
-from app.rate_limiter import query_rate_limiter
-from app.symbol_graph import get_callers, get_callees
 
 setup_logging()
+from contextlib import asynccontextmanager
+
 logger = logging.getLogger("atlas.api")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
 
 app = FastAPI(
     title="Atlas API",
     description="AI-powered codebase Q&A with citation-grounded answers.",
     version="1.0.0",
+    dependencies=[Depends(require_api_key)],
+    lifespan=lifespan,
 )
 
 # CORS: configured via env var so the same image works for local dev
@@ -96,12 +110,8 @@ app.add_exception_handler(AtlasError, atlas_error_handler)
 app.include_router(health_router)
 
 
-@app.on_event("startup")
-def on_startup():
-    init_db()
-
-
 # --- Request/response schemas -------------------------------------------
+
 
 class CreateRepoRequest(BaseModel):
     github_url: HttpUrl
@@ -145,6 +155,7 @@ class FileSummaryResponse(BaseModel):
 # WEEK 1 — repo management + ingestion + parsing
 # =========================================================================
 
+
 @app.post("/repos", response_model=RepoResponse, status_code=202)
 def create_repo(
     payload: CreateRepoRequest,
@@ -167,7 +178,16 @@ def create_repo(
     db.commit()
     db.refresh(repo)
 
-    background_tasks.add_task(ingest_repository, db, repo.id, url_str)
+    if settings.use_celery:
+        try:
+            from app.tasks import ingest_repository_celery
+
+            ingest_repository_celery.delay(repo.id, url_str)
+        except Exception as e:
+            logger.warning(f"Celery dispatch failed ({e}), falling back to BackgroundTasks")
+            background_tasks.add_task(ingest_repository, repo.id, url_str)
+    else:
+        background_tasks.add_task(ingest_repository, repo.id, url_str)
 
     return repo
 
@@ -229,23 +249,14 @@ def list_repo_symbols(
     if repo is None:
         raise NotFoundError("Repo not found")
 
-    query = (
-        db.query(Symbol)
-        .join(File, Symbol.file_id == File.id)
-        .filter(File.repo_id == repo_id)
-    )
+    query = db.query(Symbol).join(File, Symbol.file_id == File.id).filter(File.repo_id == repo_id)
     if symbol_type is not None:
         query = query.filter(Symbol.symbol_type == symbol_type)
 
     query = query.order_by(Symbol.file_id, Symbol.start_line)
     items, total = paginate_query(query, pagination)
-    
-    return PaginatedResponse(
-        items=[SymbolResponse.model_validate(s) for s in items],
-        total=total,
-        page=pagination.page,
-        page_size=pagination.page_size
-    )
+
+    return PaginatedResponse(items=[SymbolResponse.model_validate(s) for s in items], total=total, page=pagination.page, page_size=pagination.page_size)
 
 
 @app.get("/repos/{repo_id}/symbols/{symbol_id}/callers", response_model=list[SymbolResponse])
@@ -266,7 +277,6 @@ def get_symbol_callees(repo_id: int, symbol_id: int, db: Session = Depends(get_d
     return symbols
 
 
-
 @app.get("/repos/{repo_id}/files", response_model=list[FileSummaryResponse])
 def list_repo_files(repo_id: int, db: Session = Depends(get_db)):
     """Lightweight file listing (no content, no symbols) — powers the
@@ -275,12 +285,7 @@ def list_repo_files(repo_id: int, db: Session = Depends(get_db)):
     if repo is None:
         raise NotFoundError("Repo not found")
 
-    return (
-        db.query(File)
-        .filter(File.repo_id == repo_id)
-        .order_by(File.path)
-        .all()
-    )
+    return db.query(File).filter(File.repo_id == repo_id).order_by(File.path).all()
 
 
 @app.get("/repos/{repo_id}/folders")
@@ -330,6 +335,7 @@ def get_file_detail(repo_id: int, file_id: int, db: Session = Depends(get_db)):
 # WEEK 2 — embedding + raw retrieval
 # =========================================================================
 
+
 @app.post("/repos/{repo_id}/embed", status_code=202)
 def trigger_embedding(
     repo_id: int,
@@ -340,11 +346,18 @@ def trigger_embedding(
     if repo is None:
         raise NotFoundError("Repo not found")
     if repo.status != "ready":
-        raise StateConflictError(
-            f"Repo must be in 'ready' status to embed (currently: {repo.status})"
-        )
+        raise StateConflictError(f"Repo must be in 'ready' status to embed (currently: {repo.status})")
 
-    background_tasks.add_task(embed_repository, db, repo_id)
+    if settings.use_celery:
+        try:
+            from app.tasks import embed_repository_celery
+
+            embed_repository_celery.delay(repo_id)
+        except Exception as e:
+            logger.warning(f"Celery dispatch failed ({e}), falling back to BackgroundTasks")
+            background_tasks.add_task(embed_repository, repo_id)
+    else:
+        background_tasks.add_task(embed_repository, repo_id)
     return {"repo_id": repo_id, "status": "embedding_started"}
 
 
@@ -359,9 +372,7 @@ def query_repo(repo_id: int, payload: QueryRequest, db: Session = Depends(get_db
     if repo is None:
         raise NotFoundError("Repo not found")
     if repo.status not in ("indexed",):
-        raise StateConflictError(
-            f"Repo must be indexed before querying (currently: {repo.status})"
-        )
+        raise StateConflictError(f"Repo must be indexed before querying (currently: {repo.status})")
 
     results = retrieve(repo_id, payload.question, top_k=payload.top_k)
     return {"question": payload.question, "results": [r.__dict__ for r in results]}
@@ -370,6 +381,7 @@ def query_repo(repo_id: int, payload: QueryRequest, db: Session = Depends(get_db
 # =========================================================================
 # WEEK 3 — hybrid search + grounded generation with citations
 # =========================================================================
+
 
 class AskRequest(BaseModel):
     question: str
@@ -383,9 +395,7 @@ def ask_repo(repo_id: int, payload: AskRequest, db: Session = Depends(get_db)):
     if repo is None:
         raise NotFoundError("Repo not found")
     if repo.status != "indexed":
-        raise StateConflictError(
-            f"Repo must be indexed before asking questions (currently: {repo.status})"
-        )
+        raise StateConflictError(f"Repo must be indexed before asking questions (currently: {repo.status})")
 
     result = ask(db, repo_id, payload.question, top_k=payload.top_k, conversation_id=payload.conversation_id)
 
@@ -402,6 +412,7 @@ def ask_repo(repo_id: int, payload: AskRequest, db: Session = Depends(get_db)):
 # =========================================================================
 # WEEK 4 — dead code detection, LLM review, folder summaries
 # =========================================================================
+
 
 @app.get("/repos/{repo_id}/dead-code")
 def dead_code_report(repo_id: int, db: Session = Depends(get_db)):
@@ -448,4 +459,61 @@ def folder_summary_endpoint(repo_id: int, payload: FolderSummaryRequest, db: Ses
         "files_covered": result.files_covered,
         "symbols_covered": result.symbols_covered,
         "truncated": result.truncated,
+    }
+
+
+# =========================================================================
+# PHASE 5 — analytics & cost tracking
+# =========================================================================
+
+
+@app.get("/metrics")
+def metrics_endpoint():
+    """Returns a snapshot of all API token usage since process start.
+    Useful for monitoring costs and debugging unexpectedly high bills."""
+    snapshot = get_metrics()
+    return {
+        "operations": [
+            {
+                "operation": op.operation,
+                "input_tokens": op.input_tokens,
+                "output_tokens": op.output_tokens,
+                "total_tokens": op.total_tokens,
+                "call_count": op.call_count,
+            }
+            for op in snapshot.operations
+        ],
+        "total_input_tokens": snapshot.total_input_tokens,
+        "total_output_tokens": snapshot.total_output_tokens,
+        "total_tokens": snapshot.total_tokens,
+        "total_calls": snapshot.total_calls,
+    }
+
+
+@app.get("/repos/{repo_id}/costs")
+def repo_costs_endpoint(repo_id: int, db: Session = Depends(get_db)):
+    """Returns estimated USD costs for all API operations. Costs are
+    currently global (not per-repo) since metrics are in-memory counters —
+    see metrics.py for the rationale and future upgrade path."""
+    repo = db.get(Repo, repo_id)
+    if repo is None:
+        raise NotFoundError("Repo not found")
+
+    snapshot = get_metrics()
+    estimate = estimate_costs(snapshot)
+    return {
+        "total_cost_usd": estimate.total_cost_usd,
+        "operations": [
+            {
+                "operation": op.operation,
+                "input_cost_usd": op.input_cost_usd,
+                "output_cost_usd": op.output_cost_usd,
+                "total_cost_usd": op.total_cost_usd,
+                "input_tokens": op.input_tokens,
+                "output_tokens": op.output_tokens,
+                "call_count": op.call_count,
+            }
+            for op in estimate.operations
+        ],
+        "disclaimer": estimate.disclaimer,
     }

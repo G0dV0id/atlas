@@ -20,8 +20,7 @@ not fused into it. Reasons this separation matters, not just tidiness:
 
 import logging
 
-from sqlalchemy.orm import Session
-
+from app.db import SessionLocal
 from app.embeddings import EmbeddingInput, build_embedding_text, embed_symbols
 from app.models import File, Repo, Symbol
 from app.vectorstore import upsert_symbol_vectors
@@ -29,65 +28,58 @@ from app.vectorstore import upsert_symbol_vectors
 logger = logging.getLogger("atlas.embed_pipeline")
 
 
-def embed_repository(db: Session, repo_id: int) -> None:
-    repo = db.get(Repo, repo_id)
-    if repo is None:
-        logger.error(f"embed_repository called with unknown repo_id={repo_id}")
-        return
+def embed_repository(repo_id: int) -> None:
+    with SessionLocal() as db:
+        repo = db.get(Repo, repo_id)
+        if repo is None:
+            logger.error(f"embed_repository called with unknown repo_id={repo_id}")
+            return
 
-    if repo.status != "ready":
-        # Guard against embedding a repo that hasn't finished Week 1
-        # parsing yet — this would silently embed a partial symbol set
-        # and give you a confusingly incomplete index with no error.
-        logger.error(f"repo={repo_id} not ready for embedding (status={repo.status})")
-        return
+        if repo.status != "ready":
+            # Guard against embedding a repo that hasn't finished Week 1
+            # parsing yet
+            logger.error(f"repo={repo_id} not ready for embedding (status={repo.status})")
+            return
 
-    repo.status = "embedding"
-    db.commit()
+        repo.status = "embedding"
+        db.commit()
 
-    try:
-        # Join Symbol -> File so we have file.path for the composite
-        # text without an N+1 query per symbol.
-        rows = (
-            db.query(Symbol, File)
-            .join(File, Symbol.file_id == File.id)
-            .filter(File.repo_id == repo_id)
-            .all()
-        )
+        try:
+            # Join Symbol -> File so we have file.path for the composite
+            # text without an N+1 query per symbol.
+            rows = db.query(Symbol, File).join(File, Symbol.file_id == File.id).filter(File.repo_id == repo_id).all()
 
-        embedding_inputs = [
-            EmbeddingInput(symbol_id=symbol.id, text=build_embedding_text(symbol, file))
-            for symbol, file in rows
-        ]
+            embedding_inputs = [EmbeddingInput(symbol_id=symbol.id, text=build_embedding_text(symbol, file)) for symbol, file in rows]
 
-        logger.info(f"repo={repo_id} embedding {len(embedding_inputs)} symbols")
-        vectors = embed_symbols(embedding_inputs)
+            logger.info(f"repo={repo_id} embedding {len(embedding_inputs)} symbols")
+            vectors = embed_symbols(embedding_inputs)
 
-        # Build the Qdrant payload per symbol — deliberately minimal
-        # (see vectorstore.py docstring for why): just enough to render
-        # a search result card without a Postgres round-trip.
-        payloads = {
-            symbol.id: {
-                "symbol_id": symbol.id,
-                "symbol_type": symbol.symbol_type,
-                "name": symbol.name,
-                "parent_class": symbol.parent_class,
-                "file_path": file.path,
-                "start_line": symbol.start_line,
-                "end_line": symbol.end_line,
-                "signature": symbol.signature,
+            # Build the Qdrant payload per symbol
+            payloads = {
+                symbol.id: {
+                    "symbol_id": symbol.id,
+                    "symbol_type": symbol.symbol_type,
+                    "name": symbol.name,
+                    "parent_class": symbol.parent_class,
+                    "file_path": file.path,
+                    "start_line": symbol.start_line,
+                    "end_line": symbol.end_line,
+                    "signature": symbol.signature,
+                }
+                for symbol, file in rows
             }
-            for symbol, file in rows
-        }
 
-        upsert_symbol_vectors(repo_id, vectors, payloads)
+            upsert_symbol_vectors(repo_id, vectors, payloads)
 
-        repo.status = "indexed"
-        db.commit()
-        logger.info(f"repo={repo_id} embedding complete: {len(vectors)} vectors indexed")
+            repo.status = "indexed"
+            db.commit()
+            logger.info(f"repo={repo_id} embedding complete: {len(vectors)} vectors indexed")
 
-    except Exception:
-        logger.exception(f"Embedding failed for repo_id={repo_id}")
-        repo.status = "failed"
-        db.commit()
-        raise
+        except Exception:
+            logger.exception(f"Embedding failed for repo_id={repo_id}")
+            db.rollback()
+            failed_repo = db.get(Repo, repo_id)
+            if failed_repo:
+                failed_repo.status = "failed"
+                db.commit()
+            raise

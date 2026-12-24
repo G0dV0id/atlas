@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Search, ShieldAlert, Info, AlertTriangle } from "lucide-react";
 import { listRepoFiles, reviewFile, ApiError } from "@/lib/api";
+import { ExportButton } from "@/components/ExportButton";
 
 const SEVERITY_VARIANT = {
   high: "destructive",
@@ -117,11 +117,20 @@ export function ReviewPanel({ repoId }) {
 
         {result && (
           <>
-            <Alert>
-              <Info className="h-4 w-4" />
-              <AlertTitle>{result.file_path}</AlertTitle>
-              <AlertDescription>{result.disclaimer}</AlertDescription>
-            </Alert>
+            <div className="flex items-center justify-between">
+              <Alert className="flex-1">
+                <Info className="h-4 w-4" />
+                <AlertTitle>{result.file_path}</AlertTitle>
+                <AlertDescription>{result.disclaimer}</AlertDescription>
+              </Alert>
+            </div>
+            <div className="flex justify-end">
+              <ExportButton
+                data={result}
+                filename={`review-${result.file_path.replace(/[/\\?%*:|"<>]/g, "-")}.json`}
+                label="Export Review"
+              />
+            </div>
 
             {result.findings.length === 0 ? (
               <p className="text-sm text-muted-foreground py-8 text-center">

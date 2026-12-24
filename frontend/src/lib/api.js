@@ -78,6 +78,10 @@ export function deleteRepo(repoId) {
   return request(`/repos/${repoId}`, { method: "DELETE" });
 }
 
+export function reingestRepo(repoId) {
+  return request(`/repos/${repoId}/reingest`, { method: "POST" });
+}
+
 export function listRepoSymbols(repoId, symbolType = null) {
   const query = symbolType ? `?symbol_type=${encodeURIComponent(symbolType)}` : "";
   return request(`/repos/${repoId}/symbols${query}`);
@@ -132,6 +136,26 @@ export function summarizeFolder(repoId, folderPath) {
     method: "POST",
     body: JSON.stringify({ folder_path: folderPath }),
   });
+}
+
+// --- Phase 5: analytics & cost tracking -----------------------------------
+
+export function getMetrics() {
+  return request("/metrics");
+}
+
+export function getRepoCosts(repoId) {
+  return request(`/repos/${repoId}/costs`);
+}
+
+// --- Phase 4: symbol graph (callers/callees) -------------------------------
+
+export function getSymbolCallers(repoId, symbolId) {
+  return request(`/repos/${repoId}/symbols/${symbolId}/callers`);
+}
+
+export function getSymbolCallees(repoId, symbolId) {
+  return request(`/repos/${repoId}/symbols/${symbolId}/callees`);
 }
 
 export { ApiError };

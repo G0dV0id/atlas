@@ -1,0 +1,73 @@
+# Production Docker Compose Override for Atlas
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+
+services:
+  backend:
+    command: uvicorn app.api:app --host 0.0.0.0 --port 8000 --workers 4
+    environment:
+      USE_CELERY: "true"
+      REDIS_URL: redis://redis:6379/0
+      ATLAS_API_KEYS: ${ATLAS_API_KEYS:-}
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+    restart: always
+
+  worker:
+    build:
+      context: ./backend
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    environment:
+      DATABASE_URL: postgresql+psycopg2://atlas:atlas_dev_password@postgres:5432/atlas
+      QDRANT_URL: http://qdrant:6333
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ATLAS_CLONE_ROOT: /tmp/atlas_clones
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+    restart: always
+
+  postgres:
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+    restart: always
+
+  qdrant:
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1536M
+    restart: always
+
+  redis:
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    restart: always
+
+  frontend:
+    restart: always

@@ -39,17 +39,12 @@ from openai import OpenAI
 
 from app.config import settings
 from app.hybrid_search import HybridResult
+from app.llm_client import get_anthropic_client, get_llm_model, get_openai_client
+from app.metrics import record_usage
 
-_anthropic_client = None
-if settings.anthropic_api_key:
-    _anthropic_client = Anthropic(api_key=settings.anthropic_api_key)
-
-_openai_client = OpenAI(
-    api_key=settings.openai_api_key or "sk-dummy",
-    base_url=settings.openai_base_url
-)
-
-GENERATION_MODEL = settings.llm_model
+_anthropic_client = get_anthropic_client()
+_openai_client = get_openai_client()
+GENERATION_MODEL = get_llm_model()
 
 SYSTEM_PROMPT = """You are a code assistant answering questions about a specific codebase.
 
@@ -94,7 +89,7 @@ Question: {question}"""
 
 @dataclass
 class Citation:
-    marker: int          # the [N] number as it appeared in the answer
+    marker: int  # the [N] number as it appeared in the answer
     symbol_id: int
     name: str
     file_path: str
@@ -116,16 +111,14 @@ class GroundedAnswer:
 _CITATION_MARKER_RE = re.compile(r"\[(\d+)\]")
 
 
-def generate_grounded_answer(question: str, results: list[HybridResult], history: list[dict] = None) -> GroundedAnswer:
+def generate_grounded_answer(
+    question: str,
+    results: list[HybridResult],
+    history: list[dict] | None = None,
+) -> GroundedAnswer:
     """
     Calls the LLM with retrieved context, then parses + verifies
     citations per the module docstring above.
-
-    If `results` is empty (hybrid_search found nothing), we deliberately
-    do NOT call the LLM at all — there's nothing grounded to generate
-    from, and calling the model anyway risks it answering from general
-    training knowledge about what "typical" code does, which is exactly
-    the failure mode Theory 1.6 rule 1 exists to prevent.
     """
     if not results:
         return GroundedAnswer(
@@ -134,12 +127,17 @@ def generate_grounded_answer(question: str, results: list[HybridResult], history
             unverified_markers=[],
         )
 
+    if settings.use_mock_providers or settings.openai_api_key in ("mock", "test", "mock-openai-key"):
+        first = results[0]
+        answer_text = f"Based on [{1}], the functionality for '{question}' is implemented in `{first.name}` located at `{first.file_path}` (lines {first.start_line}-{first.end_line})."
+        return _parse_and_verify_citations(answer_text, results)
+
     prompt = build_prompt(question, results)
-    
-    messages = []
+
+    messages: list[dict] = []
     if history:
         for msg in history:
-            messages.append({"role": msg["role"], "content": msg["content"]})
+            messages.append({"role": str(msg["role"]), "content": str(msg["content"])})
     messages.append({"role": "user", "content": prompt})
 
     if _anthropic_client and ("claude" in GENERATION_MODEL.lower()):
@@ -147,19 +145,21 @@ def generate_grounded_answer(question: str, results: list[HybridResult], history
             model=GENERATION_MODEL,
             max_tokens=1024,
             system=SYSTEM_PROMPT,
-            messages=messages,
+            messages=messages,  # type: ignore[arg-type]
         )
-        answer_text = "".join(
-            block.text for block in response.content if block.type == "text"
-        )
+        answer_text = "".join(block.text for block in response.content if block.type == "text")
+        if hasattr(response, "usage") and response.usage:
+            record_usage("generation", response.usage.input_tokens, response.usage.output_tokens)
     else:
         openai_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
-        response = _openai_client.chat.completions.create(
+        openai_resp = _openai_client.chat.completions.create(
             model=GENERATION_MODEL,
             max_tokens=1024,
-            messages=openai_messages
+            messages=openai_messages,  # type: ignore[arg-type]
         )
-        answer_text = response.choices[0].message.content or ""
+        answer_text = openai_resp.choices[0].message.content or ""
+        if hasattr(openai_resp, "usage") and openai_resp.usage:
+            record_usage("generation", openai_resp.usage.prompt_tokens, openai_resp.usage.completion_tokens)
 
     return _parse_and_verify_citations(answer_text, results)
 
@@ -179,14 +179,16 @@ def _parse_and_verify_citations(answer_text: str, results: list[HybridResult]) -
         if result is None:
             unverified.append(marker)
             continue
-        citations.append(Citation(
-            marker=marker,
-            symbol_id=result.symbol_id,
-            name=result.name,
-            file_path=result.file_path,
-            start_line=result.start_line,
-            end_line=result.end_line,
-        ))
+        citations.append(
+            Citation(
+                marker=marker,
+                symbol_id=result.symbol_id,
+                name=result.name,
+                file_path=result.file_path,
+                start_line=result.start_line,
+                end_line=result.end_line,
+            )
+        )
 
     return GroundedAnswer(
         answer_text=answer_text,

@@ -23,9 +23,22 @@ import git  # GitPython
 # Directories we never want to walk into at all — pruning these early
 # means we don't even pay the cost of os.walk descending into them.
 IGNORED_DIR_NAMES = {
-    "node_modules", ".git", "dist", "build", "__pycache__",
-    ".venv", "venv", "env", ".next", "target", "vendor",
-    ".pytest_cache", ".mypy_cache", "coverage", ".idea", ".vscode",
+    "node_modules",
+    ".git",
+    "dist",
+    "build",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "env",
+    ".next",
+    "target",
+    "vendor",
+    ".pytest_cache",
+    ".mypy_cache",
+    "coverage",
+    ".idea",
+    ".vscode",
     "egg-info",
 }
 
@@ -49,7 +62,7 @@ MAX_FILE_SIZE_BYTES = 500_000
 @dataclass
 class DiscoveredFile:
     absolute_path: Path
-    relative_path: str   # relative to repo root — this is what we store in DB
+    relative_path: str  # relative to repo root — this is what we store in DB
     language: str
 
 

@@ -1,0 +1,600 @@
+Search Engine Project:
+
+Phase 1 (Days 1–5): Classical Information Retrieval
+
+User uploads documents.
+Tokenization and normalization.
+Inverted index.
+Boolean queries (AND/OR/NOT).
+TF-IDF or BM25 ranking.
+Return the best matching passages with highlighted query terms.
+
+Phase 2: Smarter Lexical Search
+
+Phrase search.
+Proximity scoring.
+Stemming/lemmatization.
+Synonym expansion.
+Autocomplete and spelling correction.
+
+Phase 3: Semantic Search
+
+Generate embeddings for document chunks.
+Store them in a vector index.
+Retrieve by vector similarity.
+
+Phase 4: Hybrid Search
+
+Combine BM25 scores with vector similarity.
+Optionally rerank the top results with an LLM.
+
+
+
+__________________________________________________________________________________________________________________________________________
+
+
+
+
+1. Information Retrieval (Highest Priority)
+
+This is literally the theory behind search.
+
+Learn
+
+What is a document?
+What is a corpus?
+Tokens
+Vocabulary
+Stop words
+Stemming
+Lemmatization
+Inverted Index
+Posting List
+Document Frequency
+Term Frequency
+TF-IDF
+BM25
+Precision
+Recall
+MAP
+NDCG
+
+This is the heart.
+
+Resources
+
+Book
+
+Introduction to Information Retrieval
+(Manning, Raghavan, Schütze)
+
+This book is considered the bible.
+
+Read only
+
+Chapter
+
+1
+2
+4
+6
+7
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2. Data Structures
+
+Your project is secretly a data structures project.
+
+Understand
+
+Hash Maps
+
+Trie
+
+Heap
+
+Priority Queue
+
+Set
+
+Vector
+
+Sparse Matrix
+
+
+Ask yourself
+
+Which data structure makes searching faster?
+
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3. Algorithms
+
+Need
+
+Sorting
+
+Searching
+
+Ranking
+
+Top K
+
+Heap
+
+Merge
+
+Binary Search
+
+Intersection
+
+Union
+
+Skip Lists (optional)
+
+Because when searching
+
+apple banana
+
+
+you are intersecting two posting lists.
+
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+4. Text Processing
+
+Understand
+
+Unicode
+
+UTF-8
+
+Normalization
+
+Tokenization
+
+Case folding
+
+Removing punctuation
+
+Stop words
+
+Stemming
+
+Lemmatization
+
+Why Google treats
+
+Running
+
+Run
+
+Runs
+
+
+as the same word.
+
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+5. Storage
+
+At first
+
+RAM
+
+unordered_map
+
+
+Then
+
+JSON
+
+Later
+
+SQLite
+
+Later
+
+Binary files
+
+Later
+
+Memory Mapping
+
+This progression teaches storage design.
+
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+6. Ranking
+
+Google isn't finding pages.
+
+It's ranking them.
+
+Learn
+
+Linear scoring
+
+TF-IDF
+
+BM25
+
+Cosine Similarity
+
+Later
+
+PageRank
+
+Learning to Rank
+
+Vector Search
+
+Semantic Search
+
+
+
+__________________________________________________________________________________________________________________________________________
+
+
+
+
+
+
+Core System Design Concepts
+
+This project is actually a system design course disguised as a toy app.
+
+Scalability
+
+Instead of
+
+1 million docs
+
+
+Imagine
+
+10 billion
+
+
+What breaks?
+
+Memory
+
+Disk
+
+CPU
+
+Latency
+
+Network
+
+Indexing vs Searching
+
+Huge principle.
+
+Never search raw text.
+
+Instead
+
+Build Index Once
+
+Search Index Forever
+
+
+This appears everywhere.
+
+Databases
+
+Search
+
+Caches
+
+Compilers
+
+Precomputation
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Instead of
+
+Search
+
+↓
+
+Compute
+
+↓
+
+Return
+
+
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Do
+
+Compute Earlier
+
+↓
+
+Store
+
+↓
+
+Retrieve
+
+
+That's caching.
+
+Read Heavy Systems
+
+Search engines are
+
+99%
+
+reads
+
+1%
+
+writes
+
+Therefore
+
+Optimize reads.
+
+Inverted Index
+
+This is arguably the single most important concept.
+
+Instead of
+
+Document
+
+↓
+
+Words
+
+
+Store
+
+Word
+
+↓
+
+Documents
+
+Example
+
+cat
+
+→ 1
+→ 4
+→ 8
+
+
+instead of
+
+Doc 1
+
+contains cat
+
+Time Complexity
+
+Ask yourself every feature
+
+Can I make this
+
+O(n)
+
+↓
+
+O(log n)
+
+↓
+
+O(1)
+
+Space-Time Tradeoff
+
+Example
+
+Duplicate data
+
+↓
+
+Faster queries
+
+Classic engineering decision.
+
+Compression
+
+Google compresses posting lists.
+
+Learn
+
+Delta Encoding
+
+Variable Byte Encoding
+
+Gamma Encoding
+
+Don't implement now.
+
+Know why.
+
+Caching
+
+Queries repeat.
+
+Example
+
+apple
+
+
+searched
+
+5000 times.
+
+Cache results.
+
+LRU Cache.
+
+Sharding
+
+Imagine
+
+100 million docs
+
+
+Instead of one machine
+
+Split
+
+A-M
+
+N-Z
+
+
+or
+
+Shard 1
+
+Shard 2
+
+Shard 3
+
+Replication
+
+One server dies.
+
+Another answers.
+
+Classic distributed systems.
+
+Fault Tolerance
+
+If
+
+Indexer crashes
+
+Can you rebuild?
+
+Always think
+
+Stateless
+
+Persistent Data
+
+Recovery
+
+Database Concepts You'll Learn
+
+Primary Keys
+
+Indexes
+
+Sequential Reads
+
+Random Reads
+
+Disk I/O
+
+B Trees
+
+LSM Trees (overview)
+
+Eventually Consistency (future)
+
+Networking Concepts
+
+REST API
+
+HTTP
+
+GET
+
+POST
+
+Pagination
+
+Latency
+
+Caching Headers
+
+Backend Concepts
+
+API Layer
+
+Business Logic
+
+Storage Layer
+
+Dependency Injection
+
+Testing
+
+Logging
+
+Configuration
+
+Software Engineering Concepts
+
+Modularity
+
+SOLID
+
+Interfaces
+
+Testing
+
+Benchmarking
+
+Profiling
+
+Suggested Resources
+Information Retrieval
+
+⭐⭐⭐⭐⭐
+
+Introduction to Information Retrieval
+
+Search Engine Internals
+
+⭐⭐⭐⭐⭐
+
+Elasticsearch: The Definitive Guide (even though Elasticsearch itself has evolved, the core concepts—analysis, inverted indexes, scoring, distributed search—remain excellent)
+
+Lucene
+
+Read
+
+Lucene Concepts
+
+Especially
+
+Analyzer
+IndexWriter
+QueryParser
+Posting List
+System Design
+
+System Design Interview Vol 1
+
+Read only
+
+Load Balancer
+Database
+Cache
+Search Engine chapter
+Databases
+
+Designing Data Intensive Applications
+
+Only
+
+Storage Engines
+Encoding
+Replication
+Partitioning
+Transactions
+
+These chapters map directly to how search systems evolve.

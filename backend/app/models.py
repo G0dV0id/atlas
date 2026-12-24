@@ -72,13 +72,14 @@ class Repo(Base):
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     files = relationship("File", back_populates="repo", cascade="all, delete-orphan")
+    conversations = relationship("Conversation", back_populates="repo", cascade="all, delete-orphan")
 
 
 class File(Base):
     __tablename__ = "files"
 
     id = Column(Integer, primary_key=True)
-    repo_id = Column(Integer, ForeignKey("repos.id"), nullable=False)
+    repo_id = Column(Integer, ForeignKey("repos.id", ondelete="CASCADE"), nullable=False)
     # path relative to repo root, e.g. "src/auth/login.py"
     path = Column(String, nullable=False)
     language = Column(String, nullable=False)  # "python" | "javascript" | "typescript"
@@ -91,16 +92,14 @@ class File(Base):
     repo = relationship("Repo", back_populates="files")
     symbols = relationship("Symbol", back_populates="file", cascade="all, delete-orphan")
 
-    __table_args__ = (
-        Index("ix_files_repo_id_path", "repo_id", "path"),
-    )
+    __table_args__ = (Index("ix_files_repo_id_path", "repo_id", "path"),)
 
 
 class Symbol(Base):
     __tablename__ = "symbols"
 
     id = Column(Integer, primary_key=True)
-    file_id = Column(Integer, ForeignKey("files.id"), nullable=False)
+    file_id = Column(Integer, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
 
     symbol_type = Column(String, nullable=False)  # "function" | "class" | "method"
     name = Column(String, nullable=False)
@@ -111,7 +110,7 @@ class Symbol(Base):
     start_line = Column(Integer, nullable=False)
     end_line = Column(Integer, nullable=False)
 
-    signature = Column(Text, nullable=True)   # e.g. "def authenticate_user(username, password)"
+    signature = Column(Text, nullable=True)  # e.g. "def authenticate_user(username, password)"
     docstring = Column(Text, nullable=True)
     source_code = Column(Text, nullable=False)  # exact source slice for this symbol
 
@@ -128,10 +127,13 @@ class Symbol(Base):
         Index("ix_symbols_name", "name"),
     )
 
+
 class Conversation(Base):
     __tablename__ = "conversations"
 
     id = Column(String, primary_key=True)
-    repo_id = Column(Integer, ForeignKey("repos.id"), nullable=False)
+    repo_id = Column(Integer, ForeignKey("repos.id", ondelete="CASCADE"), nullable=False)
     history = Column(JSON, nullable=False, default=list)
     created_at = Column(DateTime, default=utcnow)
+
+    repo = relationship("Repo", back_populates="conversations")

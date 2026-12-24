@@ -29,3 +29,8 @@ pytest
 pytest-cov
 httpx
 pre-commit
+
+# --- Phase 8: deployment & task queue ---
+celery>=5.4.0
+redis>=5.1.0
+

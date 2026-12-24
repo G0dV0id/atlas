@@ -95,7 +95,8 @@ class BM25Index:
     corpus order, not tagged with any identifier, so we must keep this
     ordering ourselves to map scores back to symbol_ids afterward.
     """
-    bm25: BM25Okapi
+
+    bm25: BM25Okapi | None
     symbol_ids: list[int]
 
 
@@ -109,17 +110,20 @@ def build_bm25_index(rows: list[tuple[Symbol, File]]) -> BM25Index:
     tokenized_corpus: list[list[str]] = []
 
     for symbol, file in rows:
-        text_parts = [symbol.name]
+        text_parts: list[str] = [str(symbol.name)]
         if symbol.parent_class:
-            text_parts.append(symbol.parent_class)
+            text_parts.append(str(symbol.parent_class))
         if symbol.signature:
-            text_parts.append(symbol.signature)
+            text_parts.append(str(symbol.signature))
         if symbol.docstring:
-            text_parts.append(symbol.docstring)
+            text_parts.append(str(symbol.docstring))
 
         tokens = tokenize(" ".join(text_parts))
         tokenized_corpus.append(tokens)
-        symbol_ids.append(symbol.id)
+        symbol_ids.append(int(symbol.id))
+
+    if not tokenized_corpus:
+        return BM25Index(bm25=None, symbol_ids=[])
 
     bm25 = BM25Okapi(tokenized_corpus)
     return BM25Index(bm25=bm25, symbol_ids=symbol_ids)
@@ -135,6 +139,9 @@ def bm25_search(index: BM25Index, query: str, top_k: int = 20) -> list[tuple[int
     problem of BM25 and cosine-similarity scores living on totally
     different, incomparable scales.
     """
+    if index.bm25 is None or not index.symbol_ids:
+        return []
+
     query_tokens = tokenize(query)
     scores = index.bm25.get_scores(query_tokens)
 

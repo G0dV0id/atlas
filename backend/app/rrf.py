@@ -44,8 +44,8 @@ RRF_K = 60
 class FusedResult:
     symbol_id: int
     rrf_score: float
-    vector_rank: int | None   # 1-indexed rank in vector search results, None if absent
-    bm25_rank: int | None     # 1-indexed rank in BM25 results, None if absent
+    vector_rank: int | None  # 1-indexed rank in vector search results, None if absent
+    bm25_rank: int | None  # 1-indexed rank in BM25 results, None if absent
 
 
 def reciprocal_rank_fusion(

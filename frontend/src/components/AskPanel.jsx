@@ -5,20 +5,22 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Send, FileCode, AlertTriangle } from "lucide-react";
-import { askRepo, ApiError } from "@/lib/api";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { CodeViewer } from "@/components/CodeViewer";
+import { Send, FileCode, AlertTriangle, ExternalLink } from "lucide-react";
+import { askRepo, listRepoFiles, getFileDetail, ApiError } from "@/lib/api";
 
 /**
  * Renders answer text with inline [N] citation markers replaced by
- * small superscript-style badges. This is a deliberately simple regex
- * split rather than a markdown renderer — see generation.py on the
- * backend for exactly how these markers are produced and verified
- * before ever reaching this component. Every marker rendered here has
- * ALREADY been verified backend-side to correspond to a real citation
- * (unverified ones are filtered out server-side, per Theory 1.7) — this
- * component's job is purely presentation, not verification.
+ * small superscript-style badges.
  */
-function AnswerText({ text, citations }) {
+function AnswerText({ text, citations, onSelectCitation }) {
   const citationByMarker = new Map(citations.map((c) => [c.marker, c]));
   const parts = text.split(/(\[\d+\])/g);
 
@@ -32,7 +34,11 @@ function AnswerText({ text, citations }) {
           if (citation) {
             return (
               <sup key={i} className="mx-0.5">
-                <Badge variant="secondary" className="cursor-default">
+                <Badge
+                  variant="secondary"
+                  onClick={() => onSelectCitation && onSelectCitation(citation)}
+                  className="cursor-pointer hover:bg-primary hover:text-primary-foreground transition-colors"
+                >
                   {marker}
                 </Badge>
               </sup>
@@ -45,17 +51,23 @@ function AnswerText({ text, citations }) {
   );
 }
 
-function CitationCard({ citation }) {
+function CitationCard({ citation, onSelect }) {
   return (
-    <Card className="bg-muted/40">
+    <Card
+      onClick={() => onSelect && onSelect(citation)}
+      className="bg-muted/40 hover:bg-muted/70 hover:border-primary/40 cursor-pointer transition-all"
+    >
       <CardContent className="p-3 flex items-start gap-3">
         <Badge className="mt-0.5 shrink-0">{citation.marker}</Badge>
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-sm font-medium">
-            <FileCode className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate">{citation.name}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1 text-sm font-medium">
+            <div className="flex items-center gap-1.5 truncate">
+              <FileCode className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{citation.name}</span>
+            </div>
+            <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0 opacity-60" />
           </div>
-          <p className="text-xs text-muted-foreground atlas-code mt-0.5">
+          <p className="text-xs text-muted-foreground atlas-code mt-0.5 truncate">
             {citation.file_path}:{citation.start_line}-{citation.end_line}
           </p>
         </div>
@@ -71,6 +83,11 @@ export function AskPanel({ repoId }) {
   const [error, setError] = useState(null);
   const [conversationId, setConversationId] = useState(null);
 
+  // Citation code inspection modal state
+  const [selectedCitation, setSelectedCitation] = useState(null);
+  const [fileDetail, setFileDetail] = useState(null);
+  const [loadingFile, setLoadingFile] = useState(false);
+
   async function handleAsk(e) {
     e.preventDefault();
     if (!question.trim() || loading) return;
@@ -82,7 +99,7 @@ export function AskPanel({ repoId }) {
     try {
       const result = await askRepo(repoId, askedQuestion, 8, conversationId);
       if (result.conversation_id) {
-          setConversationId(result.conversation_id);
+        setConversationId(result.conversation_id);
       }
       setHistory((prev) => [
         {
@@ -99,6 +116,26 @@ export function AskPanel({ repoId }) {
       setError(err instanceof ApiError ? err.detail : "Failed to get an answer.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleCitationClick(citation) {
+    setSelectedCitation(citation);
+    setLoadingFile(true);
+    try {
+      const files = await listRepoFiles(repoId);
+      const matched = (files || []).find((f) => f.path === citation.file_path);
+      if (matched) {
+        const detail = await getFileDetail(repoId, matched.id);
+        setFileDetail(detail);
+      } else {
+        setFileDetail(null);
+      }
+    } catch (err) {
+      console.error("Failed to fetch file content for citation:", err);
+      setFileDetail(null);
+    } finally {
+      setLoadingFile(false);
     }
   }
 
@@ -141,12 +178,20 @@ export function AskPanel({ repoId }) {
         {history.map((entry, i) => (
           <div key={i} className="space-y-3">
             <p className="font-medium text-sm text-muted-foreground">{entry.question}</p>
-            <AnswerText text={entry.answer} citations={entry.citations} />
+            <AnswerText
+              text={entry.answer}
+              citations={entry.citations}
+              onSelectCitation={handleCitationClick}
+            />
 
             {entry.citations.length > 0 && (
               <div className="grid gap-2 sm:grid-cols-2 pt-1">
                 {entry.citations.map((c) => (
-                  <CitationCard key={c.marker} citation={c} />
+                  <CitationCard
+                    key={c.marker}
+                    citation={c}
+                    onSelect={handleCitationClick}
+                  />
                 ))}
               </div>
             )}
@@ -165,6 +210,47 @@ export function AskPanel({ repoId }) {
           </div>
         ))}
       </div>
+
+      {/* Code viewer modal on citation click */}
+      <Dialog open={!!selectedCitation} onOpenChange={(open) => !open && setSelectedCitation(null)}>
+        <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col p-6">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileCode className="h-5 w-5 text-primary" />
+              <span>{selectedCitation?.name}</span>
+            </DialogTitle>
+            <DialogDescription className="atlas-code text-xs">
+              {selectedCitation?.file_path}:{selectedCitation?.start_line}-{selectedCitation?.end_line}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto mt-2">
+            {loadingFile ? (
+              <div className="space-y-2 py-4">
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-3/4" />
+              </div>
+            ) : fileDetail ? (
+              <CodeViewer
+                filePath={fileDetail.path}
+                sourceCode={fileDetail.content}
+                language={fileDetail.language}
+                startLine={1}
+                highlightRange={
+                  selectedCitation
+                    ? [selectedCitation.start_line, selectedCitation.end_line]
+                    : null
+                }
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground py-4">
+                Unable to load full file content.
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

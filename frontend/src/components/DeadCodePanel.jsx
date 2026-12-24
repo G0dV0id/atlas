@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Info, FileCode, RefreshCw, AlertTriangle } from "lucide-react";
 import { getDeadCodeReport, ApiError } from "@/lib/api";
+import { ExportButton } from "@/components/ExportButton";
 
 /**
  * Renders the Week 4 dead-code heuristic report.
@@ -45,10 +46,19 @@ export function DeadCodePanel({ repoId }) {
         <p className="text-sm text-muted-foreground">
           {report ? `${report.total_symbols_analyzed} symbols analyzed` : "Loading…"}
         </p>
-        <Button variant="outline" size="sm" onClick={fetchReport} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
+        <div className="flex items-center gap-2">
+          {report && (
+            <ExportButton
+              data={report}
+              filename={`dead-code-repo-${repoId}.json`}
+              label="Export Findings"
+            />
+          )}
+          <Button variant="outline" size="sm" onClick={fetchReport} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {report && (

@@ -28,9 +28,9 @@ from sqlalchemy.orm import Session
 from app.bm25_search import BM25Index, bm25_search, build_bm25_index
 from app.embeddings import _embed_batch_raw
 from app.models import File, Symbol
+from app.reranker import rerank_results
 from app.rrf import reciprocal_rank_fusion
 from app.vectorstore import search_similar_symbols
-from app.reranker import rerank_results
 
 logger = logging.getLogger("atlas.hybrid_search")
 
@@ -43,12 +43,7 @@ def _get_or_build_bm25_index(db: Session, repo_id: int) -> BM25Index:
     if repo_id in _bm25_cache:
         return _bm25_cache[repo_id]
 
-    rows = (
-        db.query(Symbol, File)
-        .join(File, Symbol.file_id == File.id)
-        .filter(File.repo_id == repo_id)
-        .all()
-    )
+    rows = db.query(Symbol, File).join(File, Symbol.file_id == File.id).filter(File.repo_id == repo_id).all()
     index = build_bm25_index(rows)
     _bm25_cache[repo_id] = index
     logger.info(f"repo={repo_id} BM25 index built ({len(rows)} symbols)")
@@ -109,17 +104,12 @@ def hybrid_search(
 
     fused = reciprocal_rank_fusion(vector_ranked_ids, bm25_ranked_ids)
     # Give the reranker a wider pool to choose from
-    top_fused = fused[:final_top_k * 2]
+    top_fused = fused[: final_top_k * 2]
 
     # Hydrate: one query to Postgres for all needed symbols, not N
     # separate queries — avoid an N+1 pattern here.
     symbol_ids = [r.symbol_id for r in top_fused]
-    rows = (
-        db.query(Symbol, File)
-        .join(File, Symbol.file_id == File.id)
-        .filter(Symbol.id.in_(symbol_ids))
-        .all()
-    )
+    rows = db.query(Symbol, File).join(File, Symbol.file_id == File.id).filter(Symbol.id.in_(symbol_ids)).all()
     by_id = {symbol.id: (symbol, file) for symbol, file in rows}
 
     results = []
@@ -129,21 +119,23 @@ def hybrid_search(
             # query — skip rather than crash the whole request.
             continue
         symbol, file = by_id[r.symbol_id]
-        results.append(HybridResult(
-            symbol_id=r.symbol_id,
-            rrf_score=r.rrf_score,
-            vector_rank=r.vector_rank,
-            bm25_rank=r.bm25_rank,
-            symbol_type=symbol.symbol_type,
-            name=symbol.name,
-            parent_class=symbol.parent_class,
-            file_path=file.path,
-            start_line=symbol.start_line,
-            end_line=symbol.end_line,
-            signature=symbol.signature,
-            docstring=symbol.docstring,
-            source_code=symbol.source_code,
-        ))
+        results.append(
+            HybridResult(
+                symbol_id=r.symbol_id,
+                rrf_score=r.rrf_score,
+                vector_rank=r.vector_rank,
+                bm25_rank=r.bm25_rank,
+                symbol_type=symbol.symbol_type,
+                name=symbol.name,
+                parent_class=symbol.parent_class,
+                file_path=file.path,
+                start_line=symbol.start_line,
+                end_line=symbol.end_line,
+                signature=symbol.signature,
+                docstring=symbol.docstring,
+                source_code=symbol.source_code,
+            )
+        )
 
     results = rerank_results(question, results, top_k=final_top_k)
     return results

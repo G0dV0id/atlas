@@ -1,5 +1,8 @@
+from sqlalchemy import String
 from sqlalchemy.orm import Session
-from app.models import Symbol, File
+
+from app.models import File, Symbol
+
 
 def get_callers(db: Session, repo_id: int, symbol_id: int) -> list[Symbol]:
     """
@@ -16,13 +19,9 @@ def get_callers(db: Session, repo_id: int, symbol_id: int) -> list[Symbol]:
     # so we can use a simpler approach or a basic string match if strictly JSON.
     # We will do a generic LIKE query which is safe enough for this prototype.
     name = target.name
-    query = (
-        db.query(Symbol)
-        .join(File)
-        .filter(File.repo_id == repo_id)
-        .filter(Symbol.calls.cast(str).like(f'%"{name}"%'))
-    )
+    query = db.query(Symbol).join(File).filter(File.repo_id == repo_id).filter(Symbol.calls.cast(String).like(f'%"{name}"%'))
     return query.all()
+
 
 def get_callees(db: Session, repo_id: int, symbol_id: int) -> list[Symbol]:
     """
@@ -37,10 +36,5 @@ def get_callees(db: Session, repo_id: int, symbol_id: int) -> list[Symbol]:
     if not called_names:
         return []
 
-    query = (
-        db.query(Symbol)
-        .join(File)
-        .filter(File.repo_id == repo_id)
-        .filter(Symbol.name.in_(called_names))
-    )
+    query = db.query(Symbol).join(File).filter(File.repo_id == repo_id).filter(Symbol.name.in_(called_names))
     return query.all()

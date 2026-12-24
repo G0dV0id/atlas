@@ -12,17 +12,26 @@ os.environ["ANTHROPIC_API_KEY"] = "mock-anthropic-key"
 
 from datetime import UTC
 
+from sqlalchemy.pool import StaticPool
+
 from app.models import Base, File, Repo, Symbol
 
 
 @pytest.fixture
 def db_session():
-    engine = create_engine("sqlite:///:memory:")
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     session = Session()
-    yield session
-    session.close()
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
 
 
 @pytest.fixture
@@ -32,6 +41,7 @@ def mock_openai(monkeypatch):
     response.data[i].embedding via attribute access — mock must match
     that exact shape, not a dict.
     """
+
     class _Embeddings:
         def create(self, model, input):
             data = [SimpleNamespace(embedding=[0.1] * 1536) for _ in input]
@@ -52,6 +62,7 @@ def mock_anthropic(monkeypatch):
     response.content[i].type / .text via attribute access — mock must
     match that exact shape, not a dict.
     """
+
     class _Messages:
         def create(self, **kwargs):
             content = [SimpleNamespace(type="text", text="Mock answer [1]")]
@@ -71,6 +82,7 @@ def mock_anthropic(monkeypatch):
 @pytest.fixture
 def sample_repo():
     from datetime import datetime
+
     return Repo(
         id=1,
         url="https://github.com/test/repo",
@@ -85,6 +97,7 @@ def sample_repo():
 @pytest.fixture
 def sample_file(sample_repo):
     from datetime import datetime
+
     return File(
         id=1,
         repo_id=sample_repo.id,
@@ -99,6 +112,7 @@ def sample_file(sample_repo):
 @pytest.fixture
 def sample_symbol(sample_file):
     from datetime import datetime
+
     return Symbol(
         id=1,
         file_id=sample_file.id,

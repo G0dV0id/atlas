@@ -1,9 +1,12 @@
-from typing import TypeVar, Sequence
+from collections.abc import Sequence
+from typing import TypeVar
+
 from fastapi import Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Query as SAQuery
 
 T = TypeVar("T")
+
 
 class PaginatedParams(BaseModel):
     page: int

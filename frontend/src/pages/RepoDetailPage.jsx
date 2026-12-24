@@ -9,9 +9,15 @@ import { DeadCodePanel } from "@/components/DeadCodePanel";
 import { ReviewPanel } from "@/components/ReviewPanel";
 import { FolderSummaryPanel } from "@/components/FolderSummaryPanel";
 import { SymbolsPanel } from "@/components/SymbolsPanel";
+import { RepoStats } from "@/components/RepoStats";
+import { SearchBar } from "@/components/SearchBar";
+import { DependencyGraph } from "@/components/DependencyGraph";
+import { CostPanel } from "@/components/CostPanel";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { ExportButton } from "@/components/ExportButton";
 import { useRepoStatus } from "@/hooks/useRepoStatus";
-import { triggerEmbedding, deleteRepo, ApiError } from "@/lib/api";
-import { ArrowLeft, Zap, Trash2, AlertTriangle, Loader2 } from "lucide-react";
+import { triggerEmbedding, deleteRepo, reingestRepo, ApiError } from "@/lib/api";
+import { ArrowLeft, Zap, Trash2, AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 
 export function RepoDetailPage() {
   const { repoId } = useParams();
@@ -19,7 +25,22 @@ export function RepoDetailPage() {
   const { repo, error: statusError } = useRepoStatus(repoId);
   const [embedding, setEmbedding] = useState(false);
   const [embedError, setEmbedError] = useState(null);
+  const [reingesting, setReingesting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [selectedGraphSymbol, setSelectedGraphSymbol] = useState(null);
+
+  async function handleReingest() {
+    if (!confirm(`Re-ingest ${repo?.url}? This will re-clone and re-parse the repository.`)) return;
+    setReingesting(true);
+    setEmbedError(null);
+    try {
+      await reingestRepo(repoId);
+    } catch (err) {
+      setEmbedError(err instanceof ApiError ? err.detail : "Failed to trigger re-ingestion.");
+    } finally {
+      setReingesting(false);
+    }
+  }
 
   async function handleEmbed() {
     setEmbedding(true);
@@ -62,13 +83,13 @@ export function RepoDetailPage() {
   const canEmbed = repo?.status === "ready";
 
   return (
-    <div className="container max-w-5xl py-10">
-      <Link to="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4">
+    <div className="container max-w-5xl py-10 space-y-6">
+      <Link to="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-3.5 w-3.5" />
         All repos
       </Link>
 
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold atlas-code break-all">{repo?.url}</h1>
           <div className="flex items-center gap-2 mt-2">
@@ -81,27 +102,48 @@ export function RepoDetailPage() {
           </div>
         </div>
 
-        <div className="flex gap-2 shrink-0">
-          {canEmbed && (
-            <Button onClick={handleEmbed} disabled={embedding}>
-              {embedding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
-              Embed repo
+        <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
+          <SearchBar repoId={repoId} onSelectSymbol={(sym) => setSelectedGraphSymbol(sym)} />
+          <div className="flex gap-2 shrink-0">
+            {canEmbed && (
+              <Button onClick={handleEmbed} disabled={embedding}>
+                {embedding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
+                Embed repo
+              </Button>
+            )}
+            {repo && (
+              <Button
+                variant="outline"
+                onClick={handleReingest}
+                disabled={reingesting || repo.status === "cloning" || repo.status === "parsing"}
+                title="Re-clone and re-parse repository"
+              >
+                {reingesting ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <RefreshCw className="h-4 w-4 mr-1" />}
+                Re-ingest
+              </Button>
+            )}
+            {repo && (
+              <ExportButton
+                data={repo}
+                filename={`repo-${repoId}-details.json`}
+                label="Export Details"
+              />
+            )}
+            <Button variant="outline" size="icon" onClick={handleDelete} disabled={deleting}>
+              <Trash2 className="h-4 w-4" />
             </Button>
-          )}
-          <Button variant="outline" size="icon" onClick={handleDelete} disabled={deleting}>
-            <Trash2 className="h-4 w-4" />
-          </Button>
+          </div>
         </div>
       </div>
 
       {embedError && (
-        <Alert variant="destructive" className="mb-6">
+        <Alert variant="destructive">
           <AlertDescription>{embedError}</AlertDescription>
         </Alert>
       )}
 
       {repo?.status === "failed" && (
-        <Alert variant="destructive" className="mb-6">
+        <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
           <AlertTitle>Ingestion or embedding failed</AlertTitle>
           <AlertDescription>
@@ -113,7 +155,7 @@ export function RepoDetailPage() {
       )}
 
       {!isIndexed && repo?.status !== "failed" && (
-        <Alert className="mb-6">
+        <Alert>
           <AlertTitle>
             {repo?.status === "ready" ? "Ready to embed" : "In progress"}
           </AlertTitle>
@@ -125,39 +167,66 @@ export function RepoDetailPage() {
         </Alert>
       )}
 
+      {/* High-level stats summary */}
+      <RepoStats repoId={repoId} />
+
       <Tabs defaultValue="ask">
-        <TabsList>
+        <TabsList className="flex flex-wrap h-auto gap-1">
           <TabsTrigger value="ask" disabled={!isIndexed}>Ask</TabsTrigger>
           <TabsTrigger value="symbols">Symbols</TabsTrigger>
+          <TabsTrigger value="graph">Call Graph</TabsTrigger>
           <TabsTrigger value="dead-code">Dead code</TabsTrigger>
           <TabsTrigger value="review">Review</TabsTrigger>
           <TabsTrigger value="folders">Folder summaries</TabsTrigger>
+          <TabsTrigger value="costs">Costs & Usage</TabsTrigger>
         </TabsList>
 
         <TabsContent value="ask">
-          {isIndexed ? (
-            <AskPanel repoId={repoId} />
-          ) : (
-            <p className="text-sm text-muted-foreground py-8 text-center">
-              Embed this repo first to ask questions.
-            </p>
-          )}
+          <ErrorBoundary>
+            {isIndexed ? (
+              <AskPanel repoId={repoId} />
+            ) : (
+              <p className="text-sm text-muted-foreground py-8 text-center">
+                Embed this repo first to ask questions.
+              </p>
+            )}
+          </ErrorBoundary>
         </TabsContent>
 
         <TabsContent value="symbols">
-          <SymbolsPanel repoId={repoId} />
+          <ErrorBoundary>
+            <SymbolsPanel repoId={repoId} />
+          </ErrorBoundary>
+        </TabsContent>
+
+        <TabsContent value="graph">
+          <ErrorBoundary>
+            <DependencyGraph repoId={repoId} symbol={selectedGraphSymbol} />
+          </ErrorBoundary>
         </TabsContent>
 
         <TabsContent value="dead-code">
-          <DeadCodePanel repoId={repoId} />
+          <ErrorBoundary>
+            <DeadCodePanel repoId={repoId} />
+          </ErrorBoundary>
         </TabsContent>
 
         <TabsContent value="review">
-          <ReviewPanel repoId={repoId} />
+          <ErrorBoundary>
+            <ReviewPanel repoId={repoId} />
+          </ErrorBoundary>
         </TabsContent>
 
         <TabsContent value="folders">
-          <FolderSummaryPanel repoId={repoId} />
+          <ErrorBoundary>
+            <FolderSummaryPanel repoId={repoId} />
+          </ErrorBoundary>
+        </TabsContent>
+
+        <TabsContent value="costs">
+          <ErrorBoundary>
+            <CostPanel repoId={repoId} />
+          </ErrorBoundary>
         </TabsContent>
       </Tabs>
     </div>

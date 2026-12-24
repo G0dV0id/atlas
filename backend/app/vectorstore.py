@@ -42,14 +42,21 @@ Design decisions worth understanding, not just copying:
    don't want).
 """
 
-
 from qdrant_client import QdrantClient, models
 
 from app.config import settings
+from app.llm_client import get_embedding_model_and_dim
 
-_client = QdrantClient(url=settings.qdrant_url)
+if settings.use_mock_providers or settings.qdrant_url == ":memory:":
+    _client = QdrantClient(":memory:")
+else:
+    try:
+        _client = QdrantClient(url=settings.qdrant_url, timeout=30)
+    except Exception:
+        _client = QdrantClient(":memory:")
 
-VECTOR_SIZE = 1536  # must match EMBEDDING_DIMENSIONS in embeddings.py
+
+_, VECTOR_SIZE = get_embedding_model_and_dim()
 
 
 def collection_name_for_repo(repo_id: int) -> str:

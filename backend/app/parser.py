@@ -55,11 +55,11 @@ _PARSERS: dict[str, Parser] = {
 
 @dataclass
 class ExtractedSymbol:
-    symbol_type: str              # "function" | "class" | "method"
+    symbol_type: str  # "function" | "class" | "method"
     name: str
     parent_class: str | None
-    start_line: int                # 1-indexed, inclusive
-    end_line: int                  # 1-indexed, inclusive
+    start_line: int  # 1-indexed, inclusive
+    end_line: int  # 1-indexed, inclusive
     signature: str | None
     docstring: str | None
     source_code: str
@@ -67,7 +67,7 @@ class ExtractedSymbol:
 
 
 def _text(node: Node, source: bytes) -> str:
-    return source[node.start_byte:node.end_byte].decode("utf-8", errors="replace")
+    return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
 
 
 def _line_span(node: Node) -> tuple[int, int]:
@@ -77,33 +77,31 @@ def _line_span(node: Node) -> tuple[int, int]:
     return node.start_point[0] + 1, node.end_point[0] + 1
 
 
-def _find_calls(node: Node) -> list[str]:
+def _node_text(node: Node | None, source: bytes, default: str = "") -> str:
+    if node is None:
+        return default
+    return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
+
+
+def _find_calls(node: Node, source: bytes) -> list[str]:
     """
     Recursively finds every `call` node in a subtree and extracts the
     name of the thing being called.
-
-    Confirmed behavior: a call like `helper(x)` has a `function` field
-    that is an `identifier` node. A call like `obj.method(x)` has a
-    `function` field that is an `attribute` node (Python) or
-    `member_expression` node (JS/TS) — in both cases node.text gives us
-    the full dotted/chained expression ("obj.method"), which is exactly
-    what we want to store: enough to attempt cross-referencing later
-    (Week 4 dead-code detection) without needing to resolve WHICH
-    obj.method this actually is.
     """
     calls: list[str] = []
     if node.type in ("call", "call_expression"):
         fn_node = node.child_by_field_name("function")
         if fn_node is not None:
-            calls.append(fn_node.text.decode("utf-8", errors="replace"))
+            calls.append(_node_text(fn_node, source))
     for child in node.children:
-        calls.extend(_find_calls(child))
+        calls.extend(_find_calls(child, source))
     return calls
 
 
 # =========================================================================
 # PYTHON WALKER
 # =========================================================================
+
 
 def _python_docstring(body_node: Node, source: bytes) -> str | None:
     """A Python docstring is the first statement in a block, IF that
@@ -123,8 +121,8 @@ def _python_signature(fn_node: Node, source: bytes) -> str:
     name = fn_node.child_by_field_name("name")
     params = fn_node.child_by_field_name("parameters")
     prefix = "async def" if fn_node.children[0].type == "async" else "def"
-    name_text = name.text.decode() if name else "<anonymous>"
-    params_text = params.text.decode() if params else "()"
+    name_text = _node_text(name, source, "<anonymous>")
+    params_text = _node_text(params, source, "()")
     return f"{prefix} {name_text}{params_text}"
 
 
@@ -134,21 +132,23 @@ def _walk_python(root: Node, source: bytes) -> list[ExtractedSymbol]:
     def visit(node: Node, parent_class: str | None):
         if node.type == "class_definition":
             name_node = node.child_by_field_name("name")
-            class_name = name_node.text.decode() if name_node else "<anonymous>"
+            class_name = _node_text(name_node, source, "<anonymous>")
             body = node.child_by_field_name("body")
             start, end = _line_span(node)
 
-            symbols.append(ExtractedSymbol(
-                symbol_type="class",
-                name=class_name,
-                parent_class=None,
-                start_line=start,
-                end_line=end,
-                signature=f"class {class_name}",
-                docstring=_python_docstring(body, source) if body else None,
-                source_code=_text(node, source),
-                calls=[],  # a class node itself doesn't "call" — its methods do
-            ))
+            symbols.append(
+                ExtractedSymbol(
+                    symbol_type="class",
+                    name=class_name,
+                    parent_class=None,
+                    start_line=start,
+                    end_line=end,
+                    signature=f"class {class_name}",
+                    docstring=_python_docstring(body, source) if body else None,
+                    source_code=_text(node, source),
+                    calls=[],  # a class node itself doesn't "call" — its methods do
+                )
+            )
 
             # Recurse into the class body so methods are extracted as
             # their own symbols, tagged with parent_class.
@@ -161,30 +161,24 @@ def _walk_python(root: Node, source: bytes) -> list[ExtractedSymbol]:
             body = node.child_by_field_name("body")
             start, end = _line_span(node)
             name_node = node.child_by_field_name("name")
-            fn_name = name_node.text.decode() if name_node else "<anonymous>"
+            fn_name = _node_text(name_node, source, "<anonymous>")
 
-            symbols.append(ExtractedSymbol(
-                symbol_type="method" if parent_class else "function",
-                name=fn_name,
-                parent_class=parent_class,
-                start_line=start,
-                end_line=end,
-                signature=_python_signature(node, source),
-                docstring=_python_docstring(body, source) if body else None,
-                source_code=_text(node, source),
-                calls=_find_calls(body) if body else [],
-            ))
-            # Deliberately NOT recursing into a function's body looking
-            # for nested function_definitions as separate top-level
-            # symbols — a closure defined inside another function is
-            # part of that function's implementation detail, not a
-            # separately-citable unit. This is a judgment call; revisit
-            # if you find real repos where nested helpers are large
-            # enough to deserve their own chunk.
+            symbols.append(
+                ExtractedSymbol(
+                    symbol_type="method" if parent_class else "function",
+                    name=fn_name,
+                    parent_class=parent_class,
+                    start_line=start,
+                    end_line=end,
+                    signature=_python_signature(node, source),
+                    docstring=_python_docstring(body, source) if body else None,
+                    source_code=_text(node, source),
+                    calls=_find_calls(body, source) if body else [],
+                )
+            )
             return
 
-        # Generic recursion for any other node type (module, if-blocks,
-        # decorated_definition wrapping a function/class, etc.)
+        # Generic recursion for any other node type
         for child in node.children:
             visit(child, parent_class)
 
@@ -196,21 +190,14 @@ def _walk_python(root: Node, source: bytes) -> list[ExtractedSymbol]:
 # JAVASCRIPT / TYPESCRIPT WALKER
 # =========================================================================
 
-def _jsts_signature(name: str, params_node: Node | None, is_async: bool) -> str:
+
+def _jsts_signature(name: str, params_node: Node | None, is_async: bool, source: bytes) -> str:
     prefix = "async function" if is_async else "function"
-    params_text = params_node.text.decode() if params_node else "()"
+    params_text = _node_text(params_node, source, "()")
     return f"{prefix} {name}{params_text}"
 
 
 def _jsts_leading_comment_docstring(node: Node, source: bytes) -> str | None:
-    """
-    JS/TS has no docstring convention at the AST level — JSDoc comments
-    are separate `comment` nodes immediately preceding the function/class
-    node as a PREVIOUS SIBLING, not a child. We check the previous sibling
-    and, if it's a comment starting with '/**' (JSDoc convention), use it.
-    This is a heuristic (comment proximity), not a grammar guarantee —
-    flag this as a known limitation rather than treating it as certain.
-    """
     prev = node.prev_sibling
     if prev is not None and prev.type == "comment":
         text = _text(prev, source)
@@ -226,71 +213,68 @@ def _walk_jsts(root: Node, source: bytes) -> list[ExtractedSymbol]:
         name_node = node.child_by_field_name("name")
         params_node = node.child_by_field_name("parameters")
         body_node = node.child_by_field_name("body")
-        fn_name = name_node.text.decode() if name_node else "<anonymous>"
+        fn_name = _node_text(name_node, source, "<anonymous>")
         is_async = any(c.type == "async" for c in node.children)
         start, end = _line_span(node)
 
-        symbols.append(ExtractedSymbol(
-            symbol_type="method" if parent_class else "function",
-            name=fn_name,
-            parent_class=parent_class,
-            start_line=start,
-            end_line=end,
-            signature=_jsts_signature(fn_name, params_node, is_async),
-            docstring=_jsts_leading_comment_docstring(node, source),
-            source_code=_text(node, source),
-            calls=_find_calls(body_node) if body_node else [],
-        ))
+        symbols.append(
+            ExtractedSymbol(
+                symbol_type="method" if parent_class else "function",
+                name=fn_name,
+                parent_class=parent_class,
+                start_line=start,
+                end_line=end,
+                signature=_jsts_signature(fn_name, params_node, is_async, source),
+                docstring=_jsts_leading_comment_docstring(node, source),
+                source_code=_text(node, source),
+                calls=_find_calls(body_node, source) if body_node else [],
+            )
+        )
 
     def handle_arrow_via_variable_declarator(vd_node: Node, parent_class: str | None, export_wrapped_node: Node):
-        """
-        Handles: const foo = (x) => { ... }
-        Confirmed structure: variable_declarator has fields 'name' and
-        'value'; when 'value' is an arrow_function, we treat it as a
-        function symbol named after the variable.
-        """
         name_node = vd_node.child_by_field_name("name")
         value_node = vd_node.child_by_field_name("value")
         if value_node is None or value_node.type != "arrow_function":
             return
-        fn_name = name_node.text.decode() if name_node else "<anonymous>"
+        fn_name = _node_text(name_node, source, "<anonymous>")
         params_node = value_node.child_by_field_name("parameters")
         body_node = value_node.child_by_field_name("body")
         is_async = any(c.type == "async" for c in value_node.children)
-        # use the OUTER node's span (export_statement or lexical_declaration)
-        # so the stored source includes "export const ..." not just the
-        # bare arrow function expression — more useful for citations.
         start, end = _line_span(export_wrapped_node)
 
-        symbols.append(ExtractedSymbol(
-            symbol_type="method" if parent_class else "function",
-            name=fn_name,
-            parent_class=parent_class,
-            start_line=start,
-            end_line=end,
-            signature=_jsts_signature(fn_name, params_node, is_async),
-            docstring=_jsts_leading_comment_docstring(export_wrapped_node, source),
-            source_code=_text(export_wrapped_node, source),
-            calls=_find_calls(body_node) if body_node else [],
-        ))
+        symbols.append(
+            ExtractedSymbol(
+                symbol_type="method" if parent_class else "function",
+                name=fn_name,
+                parent_class=parent_class,
+                start_line=start,
+                end_line=end,
+                signature=_jsts_signature(fn_name, params_node, is_async, source),
+                docstring=_jsts_leading_comment_docstring(export_wrapped_node, source),
+                source_code=_text(export_wrapped_node, source),
+                calls=_find_calls(body_node, source) if body_node else [],
+            )
+        )
 
     def handle_class_declaration(node: Node):
         name_node = node.child_by_field_name("name")
-        class_name = name_node.text.decode() if name_node else "<anonymous>"
+        class_name = _node_text(name_node, source, "<anonymous>")
         body_node = node.child_by_field_name("body")
         start, end = _line_span(node)
 
-        symbols.append(ExtractedSymbol(
-            symbol_type="class",
-            name=class_name,
-            parent_class=None,
-            start_line=start,
-            end_line=end,
-            signature=f"class {class_name}",
-            docstring=_jsts_leading_comment_docstring(node, source),
-            source_code=_text(node, source),
-            calls=[],
-        ))
+        symbols.append(
+            ExtractedSymbol(
+                symbol_type="class",
+                name=class_name,
+                parent_class=None,
+                start_line=start,
+                end_line=end,
+                signature=f"class {class_name}",
+                docstring=_jsts_leading_comment_docstring(node, source),
+                source_code=_text(node, source),
+                calls=[],
+            )
+        )
 
         if body_node:
             for member in body_node.children:
@@ -298,12 +282,10 @@ def _walk_jsts(root: Node, source: bytes) -> list[ExtractedSymbol]:
                     handle_function_declaration_like_method(member, class_name)
 
     def handle_function_declaration_like_method(node: Node, parent_class: str):
-        # method_definition has the same field names as a function:
-        # 'name' (property_identifier), 'parameters', 'body'
         name_node = node.child_by_field_name("name")
         params_node = node.child_by_field_name("parameters")
         body_node = node.child_by_field_name("body")
-        fn_name = name_node.text.decode() if name_node else "<anonymous>"
+        fn_name = _node_text(name_node, source, "<anonymous>")
         is_async = any(c.type == "async" for c in node.children)
         is_static = any(c.type == "static" for c in node.children)
         start, end = _line_span(node)
@@ -313,20 +295,22 @@ def _walk_jsts(root: Node, source: bytes) -> list[ExtractedSymbol]:
             prefix_parts.append("static")
         if is_async:
             prefix_parts.append("async")
-        params_text = params_node.text.decode() if params_node else "()"
+        params_text = _node_text(params_node, source, "()")
         signature = " ".join(prefix_parts + [f"{fn_name}{params_text}"])
 
-        symbols.append(ExtractedSymbol(
-            symbol_type="method",
-            name=fn_name,
-            parent_class=parent_class,
-            start_line=start,
-            end_line=end,
-            signature=signature,
-            docstring=_jsts_leading_comment_docstring(node, source),
-            source_code=_text(node, source),
-            calls=_find_calls(body_node) if body_node else [],
-        ))
+        symbols.append(
+            ExtractedSymbol(
+                symbol_type="method",
+                name=fn_name,
+                parent_class=parent_class,
+                start_line=start,
+                end_line=end,
+                signature=signature,
+                docstring=_jsts_leading_comment_docstring(node, source),
+                source_code=_text(node, source),
+                calls=_find_calls(body_node, source) if body_node else [],
+            )
+        )
 
     def visit(node: Node, parent_class: str | None):
         if node.type == "function_declaration":
@@ -378,6 +362,7 @@ def _walk_jsts(root: Node, source: bytes) -> list[ExtractedSymbol]:
 # =========================================================================
 # PUBLIC ENTRY POINT
 # =========================================================================
+
 
 def extract_symbols(source_code: str, language: str) -> list[ExtractedSymbol]:
     """

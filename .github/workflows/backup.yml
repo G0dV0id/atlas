@@ -1,0 +1,46 @@
+name: Scheduled Backup
+
+on:
+  schedule:
+    # Run daily at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    name: Backup PostgreSQL & Qdrant Collections
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install httpx psycopg2-binary
+
+      - name: Run Backup Script
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          QDRANT_URL: ${{ secrets.PROD_QDRANT_URL }}
+        run: |
+          mkdir -p backups
+          python -c "
+          from backend.app.backup import backup_postgres, backup_qdrant
+          import datetime
+          now = datetime.datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+          backup_postgres(f'backups/pg_dump_{now}.sql')
+          backup_qdrant('backups/')
+          "
+
+      - name: Upload Backup Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-backups-${{ github.run_number }}
+          path: backups/
+          retention-days: 14

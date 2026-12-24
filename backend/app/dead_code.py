@@ -49,9 +49,22 @@ from app.models import File, Symbol
 # exhaustive — extend it as you observe false positives in real repos
 # you test against, rather than guessing preemptively.
 _CONVENTIONAL_ENTRY_POINT_NAMES = {
-    "main", "__init__", "__new__", "__call__", "__enter__", "__exit__",
-    "__str__", "__repr__", "__eq__", "__hash__", "__len__", "__iter__",
-    "setup", "teardown", "setUp", "tearDown",
+    "main",
+    "__init__",
+    "__new__",
+    "__call__",
+    "__enter__",
+    "__exit__",
+    "__str__",
+    "__repr__",
+    "__eq__",
+    "__hash__",
+    "__len__",
+    "__iter__",
+    "setup",
+    "teardown",
+    "setUp",
+    "tearDown",
 }
 
 
@@ -91,12 +104,7 @@ class DeadCodeReport:
 
 
 def find_dead_code_candidates(db: Session, repo_id: int) -> DeadCodeReport:
-    rows = (
-        db.query(Symbol, File)
-        .join(File, Symbol.file_id == File.id)
-        .filter(File.repo_id == repo_id)
-        .all()
-    )
+    rows = db.query(Symbol, File).join(File, Symbol.file_id == File.id).filter(File.repo_id == repo_id).all()
 
     # Build the set of all "called names" across the entire repo. We
     # extract just the LAST segment of a dotted call (e.g.
@@ -121,15 +129,17 @@ def find_dead_code_candidates(db: Session, repo_id: int) -> DeadCodeReport:
         if symbol.name in called_names:
             continue  # found at least one call site referencing this name
 
-        candidates.append(DeadCodeCandidate(
-            symbol_id=symbol.id,
-            symbol_type=symbol.symbol_type,
-            name=symbol.name,
-            parent_class=symbol.parent_class,
-            file_path=file.path,
-            start_line=symbol.start_line,
-            end_line=symbol.end_line,
-        ))
+        candidates.append(
+            DeadCodeCandidate(
+                symbol_id=symbol.id,
+                symbol_type=symbol.symbol_type,
+                name=symbol.name,
+                parent_class=symbol.parent_class,
+                file_path=file.path,
+                start_line=symbol.start_line,
+                end_line=symbol.end_line,
+            )
+        )
 
     return DeadCodeReport(
         candidates=candidates,

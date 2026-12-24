@@ -31,21 +31,20 @@ via the `dimensions` param if you want to trade quality for storage/speed
 later — don't bother tuning that until you have a reason to).
 """
 
+import hashlib
+import math
 from dataclasses import dataclass
 
 from openai import APIConnectionError, OpenAI, RateLimitError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.config import settings
+from app.llm_client import get_embedding_model_and_dim, get_openai_client
+from app.metrics import record_usage
 from app.models import File, Symbol
 
-EMBEDDING_MODEL = settings.embedding_model
-EMBEDDING_DIMENSIONS = 1536
-
-_client = OpenAI(
-    api_key=settings.openai_api_key or "sk-dummy",
-    base_url=settings.openai_base_url
-)
+EMBEDDING_MODEL, EMBEDDING_DIMENSIONS = get_embedding_model_and_dim()
+_client = get_openai_client()
 
 
 @dataclass
@@ -79,6 +78,14 @@ def build_embedding_text(symbol: Symbol, file: File) -> str:
     return "\n".join(parts)
 
 
+def _deterministic_mock_embedding(text: str, dim: int = EMBEDDING_DIMENSIONS) -> list[float]:
+    """Generates a normalized deterministic embedding vector from text for free/offline testing."""
+    h = hashlib.sha256(text.encode("utf-8")).digest()
+    vec = [((h[i % len(h)] + (i * 17) % 256) / 255.0) - 0.5 for i in range(dim)]
+    norm = math.sqrt(sum(x * x for x in vec)) or 1.0
+    return [x / norm for x in vec]
+
+
 # Retry policy: embedding API calls can transiently fail on rate limits
 # or connection blips, especially when you're embedding hundreds of
 # symbols in a batch loop. Exponential backoff with a small number of
@@ -91,6 +98,9 @@ def build_embedding_text(symbol: Symbol, file: File) -> str:
     stop=stop_after_attempt(5),
 )
 def _embed_batch_raw(texts: list[str]) -> list[list[float]]:
+    if settings.use_mock_providers or settings.openai_api_key in ("mock", "test", "mock-openai-key"):
+        return [_deterministic_mock_embedding(t) for t in texts]
+
     response = _client.embeddings.create(
         model=EMBEDDING_MODEL,
         input=texts,
@@ -98,6 +108,8 @@ def _embed_batch_raw(texts: list[str]) -> list[list[float]]:
     # response.data is returned in the SAME ORDER as the input list —
     # this ordering guarantee is part of the OpenAI API contract and is
     # what lets us zip inputs back to outputs safely below.
+    if hasattr(response, "usage") and response.usage:
+        record_usage("embedding", response.usage.total_tokens)
     return [item.embedding for item in response.data]
 
 
@@ -117,7 +129,7 @@ def embed_symbols(inputs: list[EmbeddingInput], batch_size: int = 100) -> dict[i
     results: dict[int, list[float]] = {}
 
     for i in range(0, len(inputs), batch_size):
-        batch = inputs[i:i + batch_size]
+        batch = inputs[i : i + batch_size]
         texts = [item.text for item in batch]
         vectors = _embed_batch_raw(texts)
 

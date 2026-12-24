@@ -1,9 +1,9 @@
-from typing import TypeVar, Generic, Sequence
+from collections.abc import Sequence
+
 from pydantic import BaseModel
 
-T = TypeVar("T")
 
-class PaginatedResponse(BaseModel, Generic[T]):
+class PaginatedResponse[T](BaseModel):
     items: Sequence[T]
     total: int
     page: int

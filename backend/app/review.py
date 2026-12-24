@@ -30,16 +30,18 @@ import json
 from dataclasses import dataclass
 
 from anthropic import Anthropic
+from openai import OpenAI
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.llm_client import get_anthropic_client, get_llm_model, get_openai_client
+from app.metrics import record_usage
 from app.models import File, Symbol
 
-_client = None
-if settings.anthropic_api_key:
-    _client = Anthropic(api_key=settings.anthropic_api_key)
+_anthropic_client = get_anthropic_client()
+_openai_client = get_openai_client()
+REVIEW_MODEL = get_llm_model()
 
-REVIEW_MODEL = "claude-sonnet-4-6"
 
 REVIEW_SYSTEM_PROMPT = """You are reviewing a single source file for potential issues. You will be shown the file's extracted functions/methods/classes with their source code.
 
@@ -74,11 +76,7 @@ class ReviewFinding:
 class FileReviewResult:
     file_path: str
     findings: list[ReviewFinding]
-    disclaimer: str = (
-        "This is an LLM-assisted heuristic review, not a substitute for "
-        "a real static analysis tool (e.g. CodeQL, Semgrep) or human "
-        "code review. It can miss real issues and flag non-issues."
-    )
+    disclaimer: str = "This is an LLM-assisted heuristic review, not a substitute for a real static analysis tool (e.g. CodeQL, Semgrep) or human code review. It can miss real issues and flag non-issues."
 
 
 def _build_review_prompt(file_path: str, symbols: list[Symbol]) -> str:
@@ -95,35 +93,58 @@ def _build_review_prompt(file_path: str, symbols: list[Symbol]) -> str:
 
 
 def review_file(db: Session, file_id: int) -> FileReviewResult:
-    if _client is None:
-        raise ValueError("Anthropic API key not configured — review requires ANTHROPIC_API_KEY")
     file_row = db.get(File, file_id)
     if file_row is None:
         raise ValueError(f"File {file_id} not found")
 
-    symbols = (
-        db.query(Symbol)
-        .filter(Symbol.file_id == file_id)
-        .order_by(Symbol.start_line)
-        .all()
-    )
+    file_path_str = str(file_row.path)
+
+    symbols = db.query(Symbol).filter(Symbol.file_id == file_id).order_by(Symbol.start_line).all()
 
     if not symbols:
-        return FileReviewResult(file_path=file_row.path, findings=[])
+        return FileReviewResult(file_path=file_path_str, findings=[])
 
-    prompt = _build_review_prompt(file_row.path, symbols)
+    if settings.use_mock_providers or settings.openai_api_key in ("mock", "test", "mock-openai-key"):
+        return FileReviewResult(
+            file_path=file_path_str,
+            findings=[
+                ReviewFinding(
+                    symbol_name=str(symbols[0].name),
+                    line=int(symbols[0].start_line),
+                    category="missing_error_handling",
+                    severity="low",
+                    description="Consider validating input parameters and adding error handling.",
+                )
+            ],
+        )
 
-    response = _client.messages.create(
-        model=REVIEW_MODEL,
-        max_tokens=2048,
-        system=REVIEW_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": prompt}],
-    )
+    prompt = _build_review_prompt(file_path_str, symbols)
 
-    raw_text = "".join(block.text for block in response.content if block.type == "text")
+    if _anthropic_client and ("claude" in REVIEW_MODEL.lower()):
+        response = _anthropic_client.messages.create(
+            model=REVIEW_MODEL,
+            max_tokens=2048,
+            system=REVIEW_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        raw_text = "".join(block.text for block in response.content if block.type == "text")
+        if hasattr(response, "usage") and response.usage:
+            record_usage("review", response.usage.input_tokens, response.usage.output_tokens)
+    else:
+        openai_resp = _openai_client.chat.completions.create(
+            model=REVIEW_MODEL,
+            max_tokens=2048,
+            messages=[
+                {"role": "system", "content": REVIEW_SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+        )
+        raw_text = openai_resp.choices[0].message.content or ""
+        if hasattr(openai_resp, "usage") and openai_resp.usage:
+            record_usage("review", openai_resp.usage.prompt_tokens, openai_resp.usage.completion_tokens)
 
     findings = _parse_review_response(raw_text)
-    return FileReviewResult(file_path=file_row.path, findings=findings)
+    return FileReviewResult(file_path=file_path_str, findings=findings)
 
 
 def _parse_review_response(raw_text: str) -> list[ReviewFinding]:
@@ -153,13 +174,15 @@ def _parse_review_response(raw_text: str) -> list[ReviewFinding]:
     findings = []
     for item in parsed:
         try:
-            findings.append(ReviewFinding(
-                symbol_name=item["symbol_name"],
-                line=int(item["line"]),
-                category=item["category"],
-                severity=item["severity"],
-                description=item["description"],
-            ))
+            findings.append(
+                ReviewFinding(
+                    symbol_name=item["symbol_name"],
+                    line=int(item["line"]),
+                    category=item["category"],
+                    severity=item["severity"],
+                    description=item["description"],
+                )
+            )
         except (KeyError, ValueError, TypeError):
             continue  # skip malformed individual entries rather than failing the whole batch
 

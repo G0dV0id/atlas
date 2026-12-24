@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
+engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args=connect_args)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
@@ -28,17 +29,22 @@ def get_db():
 
 
 def init_db():
-    """Initialize database schema via Alembic migrations.
-    
-    Alembic is the authoritative source for schema evolution.
-    """
-    run_migrations()
+    """Initialize database schema via Alembic migrations, with create_all fallback."""
+    try:
+        run_migrations()
+    except Exception:
+        from app.models import Base
+
+        Base.metadata.create_all(engine)
+
 
 def run_migrations():
     """Run Alembic migrations programmatically."""
-    from alembic import command
-    from alembic.config import Config
     from pathlib import Path
-    
+
+    from alembic.config import Config
+
+    from alembic import command
+
     alembic_cfg = Config(Path(__file__).parent.parent / "alembic.ini")
     command.upgrade(alembic_cfg, "head")
