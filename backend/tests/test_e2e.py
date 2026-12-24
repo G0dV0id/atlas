@@ -12,7 +12,6 @@ Simulates a complete real-world repository lifecycle:
 9. Deletion: Cascade removal of SQL records and Qdrant collection.
 """
 
-import os
 import git
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
