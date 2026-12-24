@@ -37,6 +37,8 @@ Production additions in this file specifically:
     can offer real repo management, not just accumulate repos forever.
 """
 
+from contextlib import asynccontextmanager
+
 import logging
 
 from fastapi import BackgroundTasks, Depends, FastAPI
@@ -72,7 +74,6 @@ from app.symbol_graph import get_callees, get_callers
 from app.vectorstore import delete_repo_collection
 
 setup_logging()
-from contextlib import asynccontextmanager
 
 logger = logging.getLogger("atlas.api")
 
