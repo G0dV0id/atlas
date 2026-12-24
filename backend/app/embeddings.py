@@ -35,7 +35,7 @@ import hashlib
 import math
 from dataclasses import dataclass
 
-from openai import APIConnectionError, OpenAI, RateLimitError
+from openai import APIConnectionError, RateLimitError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.config import settings
