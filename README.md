@@ -1,297 +1,210 @@
-# Atlas — Production Build
+# Atlas
 
-An AI-powered codebase Q&A system: ingest a GitHub repo, get citation-grounded
-answers to questions about it, plus dead-code detection, LLM-assisted review,
-and folder-level architecture summaries.
+Atlas is a codebase exploration and question-answering project. It ingests a Git repository, extracts source-level symbols, indexes them for retrieval, and uses a language model to answer questions with citations tied to retrieved code.
 
-Full stack: **React + Vite + Tailwind + shadcn/ui** frontend, **FastAPI**
-backend, **Postgres** (structured data), **Qdrant** (vector search),
-**OpenAI** embeddings, **Anthropic** generation.
+The project explores a practical engineering problem: how to make answers about an unfamiliar codebase more useful than plain keyword search, while keeping generated explanations grounded in source material.
 
----
+## What it does
 
-## What was actually verified before this was handed to you
+1. **Ingests a repository.** Clones a Git repository and discovers supported source files.
+2. **Extracts code structure.** Uses Tree-sitter to identify functions, classes, methods, signatures, line ranges, and call-name references in Python, JavaScript, and TypeScript.
+3. **Persists source metadata.** Stores repositories, files, symbols, and conversations in PostgreSQL.
+4. **Builds a retrieval index.** Generates symbol-level embeddings and stores vectors in Qdrant. A BM25 index provides a lexical retrieval path.
+5. **Retrieves and fuses candidates.** Combines vector and BM25 rankings with Reciprocal Rank Fusion (RRF).
+6. **Generates grounded answers.** Sends retrieved context to a configured LLM and validates citation markers against the retrieved result set before returning the answer.
 
-Per the no-vibe-coding discipline this project started with, nothing here
-was written and assumed to work:
-
-- **Backend**: every module (19 files) imports cleanly; the full FastAPI
-  app was run through `TestClient` against **the real Flask GitHub repo**
-  — 80 files, 926 real symbols ingested, embedded (with a stubbed
-  embedding call, since no API key exists in the build sandbox — every
-  surrounding line ran for real), searched via BM25 and RRF fusion
-  (verified against hand-checked ranking behavior), and served through
-  `/ask` end-to-end with a mocked LLM response proving the full
-  retrieval → prompt → citation-verification chain wires together
-  correctly. Dead-code detection found real, plausible candidates
-  (matching documented false-positive categories exactly, not bugs).
-- **Frontend**: `npm run build` succeeds cleanly (1865 modules
-  transformed, zero errors) against the exact source in this package —
-  every shadcn/ui component, every Radix primitive wiring, every
-  `@/...` import path actually resolves.
-- **Not tested**: live network calls to the real OpenAI/Anthropic APIs
-  (no credentials in the build sandbox) and a live browser render of the
-  UI. You'll want to smoke-test both once you add your API keys — see
-  "First run checklist" below.
-
----
+The backend also exposes repository re-ingestion, symbol browsing, heuristic caller/callee lookup, dead-code candidates, file review, folder summaries, usage metrics, and per-repository cost information.
 
 ## Architecture
 
+```text
+Git repository
+     |
+     v
+Clone + source-file discovery
+     |
+     v
+Tree-sitter parsing
+     |
+     +--------------------> PostgreSQL
+     |                       repositories / files / symbols
+     v
+Symbol-level embedding
+     |
+     v
+Qdrant vector index
+     |
+     +--------------------+
+     |                    |
+     v                    v
+Vector retrieval       BM25 retrieval
+     |                    |
+     +---------+----------+
+               |
+               v
+        Reciprocal Rank Fusion
+               |
+               v
+       Retrieved code context
+               |
+               v
+       LLM answer generation
+               |
+               v
+       Citation ID validation
+               |
+               v
+         API response
 ```
-┌─────────────┐      ┌──────────────┐      ┌─────────────┐
-│   Frontend   │─────▶│   Backend    │─────▶│  Postgres   │
-│ React/Vite   │ HTTP │   FastAPI    │      │ (structured │
-│ served via   │      │              │      │    data)    │
-│    nginx     │      │              │─────▶│   Qdrant    │
-└─────────────┘      └──────┬───────┘      │  (vectors)  │
-                             │              └─────────────┘
-                    ┌────────┴────────┐
-                    │  OpenAI (embed)  │
-                    │ Anthropic (gen)  │
-                    └─────────────────┘
-```
 
-**Data flow**: a repo is cloned and parsed into AST-derived symbols
-(functions/classes/methods) stored in Postgres. Symbols are embedded and
-indexed in Qdrant. A question triggers hybrid search (vector search +
-BM25, fused via Reciprocal Rank Fusion) against Qdrant/Postgres, and the
-top results are sent to Claude with numbered citation markers, which are
-verified against the actual retrieved set before being shown to the user.
+**Main components**
 
-See `backend/README_THEORY.md` for the full conceptual grounding behind
-every one of these steps (AST chunking, embeddings/cosine similarity,
-HNSW, BM25, RRF, citation-grounding) — this file covers *running* the
-system; that one covers *why it's built this way*.
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Frontend | React, Vite, Tailwind, Radix UI | Repository dashboard and exploration views |
+| API | FastAPI | Ingestion, search, Q&A, review, and metrics endpoints |
+| Parsing | Tree-sitter | Language-aware symbol extraction |
+| Relational storage | PostgreSQL, SQLAlchemy, Alembic | Repository, file, symbol, and conversation records |
+| Vector retrieval | Qdrant | Embedding storage and nearest-neighbour search |
+| Lexical retrieval | BM25 | Exact-term and identifier-oriented retrieval |
+| Background work | FastAPI BackgroundTasks by default; optional Celery + Redis | Ingestion and embedding jobs |
 
----
+## Retrieval and answer generation
 
-## Prerequisites
+Atlas uses two retrieval signals because they solve different problems:
+
+- **Vector search** can retrieve conceptually related code even when the user's wording differs from identifiers in the source.
+- **BM25** is useful for exact names, identifiers, and terms that embeddings may rank poorly.
+
+The two ranked lists are fused with Reciprocal Rank Fusion. This combines rank positions rather than directly adding raw BM25 and vector scores, which are on different scales.
+
+For answer generation, retrieved symbols are assigned citation identifiers. The generated answer's citation markers are checked against the identifiers actually supplied to the model. This prevents the application from accepting arbitrary citation IDs, although it does not prove that every generated statement is correct.
+
+## Additional capabilities
+
+- **Symbol browsing:** paginated symbol listing, file inspection, and heuristic caller/callee lookup.
+- **Re-ingestion:** refreshes a repository's indexed source after its upstream code changes.
+- **Dead-code candidates:** name-based heuristic that compares extracted call names with known symbols.
+- **File review and folder summaries:** LLM-generated review notes and summaries based on selected source context.
+- **Query decomposition:** optionally turns a complex question into smaller retrieval queries.
+- **Usage and cost visibility:** exposes aggregate metrics and per-repository usage/cost information.
+
+Some of these are deliberately lightweight. Caller/callee relationships are based on extracted names rather than full language-aware resolution. Dead-code results are candidates for human review, not static-analysis proof. The current reranker is a pass-through/truncation integration point, not a cross-encoder model.
+
+## Run with Docker Compose
+
+### Requirements
 
 - Docker and Docker Compose
-- An OpenAI API key (for embeddings)
-- An Anthropic API key (for generation, review, and summaries)
+- An OpenAI API key for embeddings and/or generation
+- An Anthropic API key if using Claude for generation, review, or summaries
 
----
-
-## Quick start (recommended: full Docker Compose)
+### Start the stack
 
 ```bash
-# 1. Configure API keys
+git clone https://github.com/G0dV0id/atlas.git
+cd atlas
+
 cp .env.example .env
-# edit .env and fill in OPENAI_API_KEY and ANTHROPIC_API_KEY
-
-# 2. Build and start everything
-docker compose up --build
-
-# 3. Open the dashboard
-open http://localhost:3000
 ```
 
-That's it — Postgres, Qdrant, the FastAPI backend, and the React frontend
-all start together. The backend is also directly reachable at
-`http://localhost:8000` (interactive API docs at `http://localhost:8000/docs`).
+Add the provider keys you intend to use to `.env`, then start the services:
 
-### First run checklist
+```bash
+docker compose up --build
+```
 
-1. Open `http://localhost:3000` — you should see an empty repo list.
-2. Click **Ingest repo**, paste a small-to-medium public GitHub repo URL
-   (e.g. `https://github.com/pallets/flask`), submit.
-3. Watch the status badge progress: `Pending` → `Cloning` → `Parsing` →
-   `Ready to embed`. This page polls automatically — no refresh needed.
-4. Click **Embed repo**. Status moves to `Embedding` → `Indexed`. This
-   step calls the OpenAI API for every extracted symbol — for a
-   medium-sized repo (500-1000 symbols) this typically takes under a
-   minute and costs well under $0.01 with `text-embedding-3-small`.
-5. Once `Indexed`, the **Ask** tab activates. Ask a real question about
-   the repo and confirm the citations shown actually point to relevant
-   code (click through file paths/line numbers to verify).
-6. Try the **Dead code**, **Review**, and **Folder summaries** tabs —
-   Review and Folder summaries call the Anthropic API on demand per
-   file/folder you select, so they're not pre-computed at ingest time.
+The default Compose setup starts PostgreSQL, Qdrant, Redis, the FastAPI backend, and the frontend.
 
-If step 4 or 5 fails, check `docker compose logs backend` — the most
-common causes are a missing/invalid API key or a rate limit.
+- Frontend: http://localhost:3000
+- Backend API: http://localhost:8000
+- Interactive API documentation: http://localhost:8000/docs
+- Qdrant dashboard: http://localhost:6333/dashboard
 
----
+The default Compose configuration uses the in-process FastAPI background-task path. Redis is available in the stack, but the default configuration does not enable Celery.
 
-## Running without Docker (local development)
+### Local development
 
-Useful for faster iteration on either the frontend or backend alone.
+For local backend development, start the data services:
 
-### Backend
+```bash
+docker compose up postgres qdrant -d
+```
+
+Then install the backend dependencies and run the API:
 
 ```bash
 cd backend
+python -m venv .venv
+```
 
-# Start just the data stores
-docker compose -f ../docker-compose.yml up postgres qdrant -d
-# (or run Postgres/Qdrant however you already have them)
+Activate the environment, then:
 
-python3 -m venv .venv && source .venv/bin/activate
+```bash
 pip install -r requirements.txt
-
 cp .env.example .env
-# edit .env: at minimum set OPENAI_API_KEY, ANTHROPIC_API_KEY;
-# DATABASE_URL/QDRANT_URL defaults already point at localhost
-
-export $(cat .env | grep -v '^#' | xargs)
 uvicorn app.api:app --reload
 ```
 
-Backend now runs at `http://localhost:8000` with hot reload.
-
-### Frontend
+In a second terminal, install and run the frontend:
 
 ```bash
 cd frontend
 npm install
-
 cp .env.example .env
-# defaults to VITE_API_BASE_URL=http://localhost:8000, correct for the
-# local backend setup above
-
 npm run dev
 ```
 
-Frontend now runs at `http://localhost:5173` with hot reload. Note this
-is a **different port** than the Docker Compose setup (`:3000`) — if you
-mix-and-match (e.g. Docker backend + local frontend), update
-`ATLAS_CORS_ORIGINS` on the backend and `VITE_API_BASE_URL` on the
-frontend accordingly.
+The local Vite frontend uses port 5173 by default. Configure `VITE_API_BASE_URL` and `ATLAS_CORS_ORIGINS` to match the backend address.
 
----
+### Provider configuration
 
-## Project structure
+The backend supports OpenAI-compatible embedding/generation clients, Google Gemini through its OpenAI-compatible endpoint, Anthropic for Claude generation, and a mock-provider mode for offline tests. Provider selection is controlled through environment variables; see the root and backend `.env.example` files.
 
-```
-atlas-production/
-├── docker-compose.yml       # orchestrates all four services
-├── .env.example              # API keys for docker compose
-├── backend/
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   ├── .env.example
-│   └── app/
-│       ├── api.py            # FastAPI app, all endpoints
-│       ├── models.py         # Postgres schema (Repo/File/Symbol)
-│       ├── db.py             # SQLAlchemy engine/session
-│       ├── ingest.py         # repo cloning + file filtering   (Week 1)
-│       ├── parser.py         # Tree-sitter AST extraction      (Week 1)
-│       ├── pipeline.py       # orchestrates ingest -> parse     (Week 1)
-│       ├── embeddings.py     # composite text + OpenAI calls   (Week 2)
-│       ├── vectorstore.py    # Qdrant collection management    (Week 2)
-│       ├── embed_pipeline.py # orchestrates embed -> index      (Week 2)
-│       ├── query.py          # raw retrieval, no LLM            (Week 2)
-│       ├── bm25_search.py    # keyword search                  (Week 3)
-│       ├── rrf.py            # Reciprocal Rank Fusion           (Week 3)
-│       ├── hybrid_search.py  # vector + BM25 fusion             (Week 3)
-│       ├── generation.py     # prompting + citation verification(Week 3)
-│       ├── ask.py            # full question -> answer pipeline (Week 3)
-│       ├── dead_code.py      # name-based dead code heuristic   (Week 4)
-│       ├── review.py         # LLM-assisted file review         (Week 4)
-│       └── summarize.py      # folder responsibility summaries  (Week 4)
-└── frontend/
-    ├── Dockerfile             # multi-stage: Vite build -> nginx
-    ├── nginx.conf
-    ├── package.json
-    ├── vite.config.js         # @ path alias, dev server config
-    ├── tailwind.config.js
-    ├── .env.example
-    └── src/
-        ├── App.jsx             # react-router routes
-        ├── main.jsx
-        ├── index.css           # shadcn/ui theme (CSS variables)
-        ├── lib/
-        │   ├── api.js          # ALL backend calls, one file
-        │   └── utils.js        # shadcn's cn() class-merge helper
-        ├── hooks/
-        │   └── useRepoStatus.js# polls repo status while in-progress
-        ├── components/
-        │   ├── ui/              # shadcn/ui primitives (button, card, ...)
-        │   ├── AddRepoDialog.jsx
-        │   ├── StatusBadge.jsx
-        │   ├── AskPanel.jsx        # Week 3 UI: chat + citations
-        │   ├── SymbolsPanel.jsx    # browse extracted symbols
-        │   ├── DeadCodePanel.jsx   # Week 4 UI
-        │   ├── ReviewPanel.jsx     # Week 4 UI
-        │   └── FolderSummaryPanel.jsx # Week 4 UI
-        └── pages/
-            ├── RepoListPage.jsx
-            └── RepoDetailPage.jsx
-```
+The root Docker Compose file currently passes the OpenAI and Anthropic keys into the backend. For Gemini configuration, use the backend's local environment or extend the Compose environment mapping before running it in containers.
 
----
+## API overview
 
-## API reference (backend)
+The main API routes include:
 
-Full interactive docs at `/docs` once running. Summary:
-
-| Method | Path | Purpose |
+| Method | Route | Purpose |
 |---|---|---|
-| GET | `/health` | Liveness check |
-| POST | `/repos` | Ingest a new repo by GitHub URL |
-| GET | `/repos` | List all repos |
-| GET | `/repos/{id}` | Get one repo's status |
-| DELETE | `/repos/{id}` | Remove a repo and its indexed data |
-| GET | `/repos/{id}/symbols` | List extracted symbols |
-| GET | `/repos/{id}/files` | List files (lightweight) |
-| GET | `/repos/{id}/folders` | List distinct folder paths |
-| GET | `/repos/{id}/files/{file_id}` | File content + its symbols |
-| POST | `/repos/{id}/embed` | Trigger embedding/indexing |
-| POST | `/repos/{id}/query` | Raw vector retrieval, no LLM |
-| POST | `/repos/{id}/ask` | Grounded Q&A with verified citations |
-| GET | `/repos/{id}/dead-code` | Dead-code candidate report |
-| POST | `/repos/{id}/files/{file_id}/review` | LLM review of one file |
-| POST | `/repos/{id}/folders/summary` | Folder responsibility summary |
+| POST | `/repos` | Start repository ingestion |
+| GET | `/repos` | List ingested repositories |
+| GET | `/repos/{repo_id}` | Get repository status |
+| DELETE | `/repos/{repo_id}` | Delete repository data |
+| POST | `/repos/{repo_id}/reingest` | Re-ingest the repository |
+| GET | `/repos/{repo_id}/symbols` | Browse extracted symbols |
+| GET | `/repos/{repo_id}/symbols/{symbol_id}/callers` | Find heuristic callers |
+| GET | `/repos/{repo_id}/symbols/{symbol_id}/callees` | Find heuristic callees |
+| GET | `/repos/{repo_id}/files` | List source files |
+| GET | `/repos/{repo_id}/files/{file_id}` | Inspect a source file |
+| POST | `/repos/{repo_id}/embed` | Start embedding/indexing |
+| POST | `/repos/{repo_id}/query` | Retrieve relevant code without answer generation |
+| POST | `/repos/{repo_id}/ask` | Ask a question with retrieved context |
+| GET | `/repos/{repo_id}/dead-code` | List dead-code candidates |
+| POST | `/repos/{repo_id}/files/{file_id}/review` | Generate a file review |
+| POST | `/repos/{repo_id}/folders/summary` | Summarise a folder |
+| GET | `/metrics` | Inspect application usage metrics |
+| GET | `/repos/{repo_id}/costs` | Inspect repository usage/cost data |
 
----
+## Authentication and deployment notes
 
-## Known limitations — read before scaling this beyond solo/small-team use
+- API-key authentication is optional in the current configuration. Set `ATLAS_API_KEYS` to a comma-separated list of secrets to require a Bearer token or `X-API-Key` header on protected routes. If no keys are configured, authentication is disabled.
+- The default development path uses FastAPI BackgroundTasks. The production Compose override enables Celery with Redis and starts a worker service.
+- Do not expose an instance publicly with authentication disabled. Configure secrets, CORS, database credentials, and deployment networking for the environment where it will run.
 
-- **BackgroundTasks, not a real task queue.** Ingestion and embedding
-  run as FastAPI `BackgroundTasks` — in-process, single-worker only. A
-  server restart mid-ingestion loses that task silently (the repo just
-  stays stuck in its last status). Fine for one person or a small team;
-  swap for Celery + Redis before running this for many concurrent users.
-- **BM25 index is process-local and in-memory** (`hybrid_search.py`). It
-  rebuilds from Postgres on first query per repo per process, and does
-  not survive a restart or stay consistent across multiple backend
-  replicas. Call the cache invalidation path (`invalidate_bm25_cache`)
-  after any re-ingestion — already wired into `DELETE /repos/{id}`, but
-  worth knowing about if you add a "re-ingest" feature later.
-- **Dead-code detection is a name-based heuristic**, not sound analysis
-  — no import/scope resolution. Expect false positives for framework
-  entry points, dynamically dispatched methods, and code called only
-  from outside the ingested repo. The API response includes this caveat
-  directly (`known_limitations` field) and the frontend surfaces it
-  prominently — don't strip that out.
-- **LLM review (`review.py`) is pattern-matching by a language model**,
-  not real static analysis (no data-flow/taint tracking the way
-  CodeQL/Semgrep perform). Treat findings as first-pass triage for a
-  human reviewer.
-- **Single uvicorn worker** (see backend Dockerfile comment) — this is
-  intentional given the BackgroundTasks constraint above, not an
-  oversight. Scale by moving to a real task queue first, then multiple
-  workers.
-- **No authentication.** This build has no login/auth layer at all —
-  anyone who can reach the backend can ingest/query/delete any repo.
-  Fine behind a private network or for solo use; add auth (e.g. an API
-  key check in FastAPI middleware, or a proper OAuth flow) before
-  exposing this publicly.
-- **`VITE_API_BASE_URL` is baked in at frontend build time**, not
-  runtime — see `frontend/Dockerfile`'s comments. If you deploy the
-  backend at a different URL later, you must rebuild the frontend image,
-  not just restart it.
+## Known limitations
 
-## What's genuinely next
+- Symbol caller/callee relationships are name-based heuristics; they do not resolve imports, aliases, scopes, or dynamic dispatch.
+- Dead-code detection can produce false positives for framework entry points, dynamic calls, and code invoked externally.
+- The current reranker does not perform model-based re-scoring.
+- The default in-process background-task path is not durable across process restarts. The optional Celery path is intended for deployments that need worker processes.
+- LLM output can still contain incorrect explanations. Citation-ID validation checks that citations refer to retrieved context; it does not guarantee factual correctness.
+- Live provider calls require valid credentials and can incur API costs.
 
-- Real task queue (Celery + Redis) for ingestion/embedding, enabling
-  multi-worker scaling and surviving restarts.
-- Authentication layer.
-- Re-ingestion / staleness detection (repo HEAD moved since last ingest).
-- Neo4j-based call-graph resolution for real (not name-heuristic)
-  dead-code detection and "what breaks if I change this" queries — a
-  genuine month-two project on its own.
-- CodeQL/Semgrep integration alongside the LLM review pass for real
-  static-analysis-backed findings.
+## Technical notes
+
+The backend's conceptual reference is in [backend/README_THEORY.md](backend/README_THEORY.md). It explains AST-based chunking, embeddings, cosine similarity, HNSW, BM25, RRF, and citation validation in more detail.
+
+Atlas is an evolving engineering project. Its architecture and individual features are implemented to explore code retrieval and grounded generation; it should not be described as a hardened, production-ready service.
