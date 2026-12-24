@@ -7,6 +7,7 @@ from app.db import SessionLocal, init_db
 from app.metrics import record_usage
 from app.models import File, Repo, Symbol
 
+
 def setup_e2e_data():
     init_db()
     db = SessionLocal()
