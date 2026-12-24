@@ -29,8 +29,6 @@ cost/latency of reviewing an entire repo in one shot.
 import json
 from dataclasses import dataclass
 
-from anthropic import Anthropic
-from openai import OpenAI
 from sqlalchemy.orm import Session
 
 from app.config import settings
