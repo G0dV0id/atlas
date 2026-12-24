@@ -1,12 +1,11 @@
 import os
 import sys
-from datetime import datetime, UTC
 
 sys.path.insert(0, os.path.abspath("backend"))
 
 from app.db import SessionLocal, init_db
-from app.models import Repo, File, Symbol
 from app.metrics import record_usage
+from app.models import File, Repo, Symbol
 
 def setup_e2e_data():
     init_db()
