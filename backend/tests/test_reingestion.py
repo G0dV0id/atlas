@@ -1,8 +1,10 @@
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from app.errors import NotFoundError
+from app.ingest import DiscoveredFile
 from app.models import File, Repo, Symbol
 from app.pipeline import ingest_repository
 from app.reingestion import reingest_repo
@@ -50,3 +52,43 @@ def test_reingest_repo_success(db_session):
         # Confirm files and symbols deleted
         remaining_files = db_session.query(File).filter(File.repo_id == repo.id).all()
         assert len(remaining_files) == 0
+
+
+def test_parser_failure_marks_ingestion_failed_and_persists_no_partial_file(
+    db_session, monkeypatch, tmp_path
+):
+    import app.pipeline as pipeline
+
+    repo = Repo(url="https://github.com/test/parser-failure", clone_path="", status="pending")
+    db_session.add(repo)
+    db_session.commit()
+
+    source_file = tmp_path / "broken.py"
+    source_file.write_text("def broken(:", encoding="utf-8")
+
+    @contextmanager
+    def keep_session_open():
+        yield db_session
+
+    clone_root = tmp_path / "clones"
+    monkeypatch.setattr(pipeline, "CLONE_ROOT", str(clone_root))
+    monkeypatch.setattr(pipeline, "SessionLocal", keep_session_open)
+    monkeypatch.setattr(pipeline, "clone_repo", lambda _url, dest: (os.makedirs(dest, exist_ok=True) or "commit-sha"))
+    monkeypatch.setattr(
+        pipeline,
+        "discover_source_files",
+        lambda _root: iter([DiscoveredFile(source_file, "broken.py", "python")]),
+    )
+    monkeypatch.setattr(pipeline, "read_file_safely", lambda _path: "def broken(:")
+    monkeypatch.setattr(
+        pipeline,
+        "extract_symbols",
+        lambda *_args: (_ for _ in ()).throw(ValueError("parser failed")),
+    )
+
+    with pytest.raises(ValueError, match="parser failed"):
+        ingest_repository(repo.id, repo.url)
+
+    db_session.refresh(repo)
+    assert repo.status == "failed"
+    assert db_session.query(File).filter(File.repo_id == repo.id).count() == 0
