@@ -34,9 +34,6 @@ answers presented confidently are worse than no answer.
 import re
 from dataclasses import dataclass
 
-from anthropic import Anthropic
-from openai import OpenAI
-
 from app.config import settings
 from app.hybrid_search import HybridResult
 from app.llm_client import get_anthropic_client, get_llm_model, get_openai_client

@@ -25,8 +25,6 @@ MAX_SYMBOLS_PER_SUMMARY.
 from collections import defaultdict
 from dataclasses import dataclass
 
-from anthropic import Anthropic
-from openai import OpenAI
 from sqlalchemy.orm import Session
 
 from app.config import settings

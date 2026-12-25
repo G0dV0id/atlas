@@ -12,7 +12,6 @@ Simulates a complete real-world repository lifecycle:
 9. Deletion: Cascade removal of SQL records and Qdrant collection.
 """
 
-import os
 import git
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -177,7 +176,7 @@ if __name__ == "__main__":
     dead_res = client.get(f"/repos/{repo_id}/dead-code")
     assert dead_res.status_code == 200
     dead_items = dead_res.json()
-    dead_names = [item["name"] for item in dead_items]
+    dead_names = [item["name"] for item in dead_items["candidates"]]
     assert "unused_dead_function" in dead_names
 
     # Step 8: Symbol Graph (Callers / Callees)
@@ -193,7 +192,7 @@ if __name__ == "__main__":
     review_res = client.post(f"/repos/{repo_id}/files/{auth_file_record['id']}/review")
     assert review_res.status_code == 200
     review_data = review_res.json()
-    assert "issues" in review_data
+    assert "findings" in review_data
 
     # Step 10: Delete Repository
     delete_res = client.delete(f"/repos/{repo_id}")

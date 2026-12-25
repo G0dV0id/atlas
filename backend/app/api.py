@@ -38,6 +38,7 @@ Production additions in this file specifically:
 """
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -72,7 +73,6 @@ from app.symbol_graph import get_callees, get_callers
 from app.vectorstore import delete_repo_collection
 
 setup_logging()
-from contextlib import asynccontextmanager
 
 logger = logging.getLogger("atlas.api")
 
