@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+import os
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -73,7 +74,12 @@ def test_parser_failure_marks_ingestion_failed_and_persists_no_partial_file(
     clone_root = tmp_path / "clones"
     monkeypatch.setattr(pipeline, "CLONE_ROOT", str(clone_root))
     monkeypatch.setattr(pipeline, "SessionLocal", keep_session_open)
-    monkeypatch.setattr(pipeline, "clone_repo", lambda _url, dest: (os.makedirs(dest, exist_ok=True) or "commit-sha"))
+
+    def fake_clone(_url, dest):
+        os.makedirs(dest, exist_ok=True)
+        return "commit-sha"
+
+    monkeypatch.setattr(pipeline, "clone_repo", fake_clone)
     monkeypatch.setattr(
         pipeline,
         "discover_source_files",
