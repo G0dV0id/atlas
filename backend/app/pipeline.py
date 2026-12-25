@@ -35,6 +35,11 @@ def ingest_repository(repo_id: int, github_url: str) -> None:
     `status` field as it progresses. This function manages its own
     SQLAlchemy session lifecycle so it is safe to run inside a FastAPI
     BackgroundTask or external worker.
+
+    Parsing is fail-fast: a repository is only marked ready when every
+    readable source file has been parsed successfully. This avoids
+    silently persisting a File row with no corresponding symbols and
+    reporting a misleading successful ingestion.
     """
     with SessionLocal() as db:
         repo = db.get(Repo, repo_id)
@@ -63,6 +68,11 @@ def ingest_repository(repo_id: int, github_url: str) -> None:
                 if content is None:
                     continue  # unreadable/binary
 
+                # Parse before persisting the File row. If parsing fails,
+                # the outer handler marks the repo failed and removes any
+                # rows committed by earlier batches.
+                extracted = extract_symbols(content, discovered.language)
+
                 file_row = File(
                     repo_id=repo.id,
                     path=discovered.relative_path,
@@ -71,12 +81,6 @@ def ingest_repository(repo_id: int, github_url: str) -> None:
                 )
                 db.add(file_row)
                 db.flush()  # assigns file_row.id without committing the transaction
-
-                try:
-                    extracted = extract_symbols(content, discovered.language)
-                except Exception:
-                    logger.exception(f"Failed to extract symbols from {discovered.relative_path}")
-                    continue
 
                 for sym in extracted:
                     db.add(
